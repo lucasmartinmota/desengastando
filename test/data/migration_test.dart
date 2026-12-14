@@ -1,4 +1,5 @@
 import 'package:desengastando/data/database/app_database.dart';
+import 'package:desengastando/features/transactions/domain/transaction_type.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift_dev/api/migrations_native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,7 +15,7 @@ void main() {
   // O app sempre migra até a versão atual; versões antigas são o ponto de
   // partida (o celular pode estar em qualquer uma delas).
   group('schema após migrar bate com o esperado', () {
-    for (final (from, to) in [(1, 4), (2, 4), (3, 4)]) {
+    for (final (from, to) in [(1, 5), (2, 5), (3, 5), (4, 5)]) {
       test('v$from → v$to', () async {
         final connection = await verifier.startAt(from);
         final db = AppDatabase(connection);
@@ -24,7 +25,7 @@ void main() {
     }
   });
 
-  test('v1 → v4 preserva os lançamentos', () async {
+  test('v1 → v5 preserva os lançamentos', () async {
     final schema = await verifier.schemaAt(1);
     schema.rawDatabase
       ..execute(
@@ -38,7 +39,7 @@ void main() {
 
     final db = AppDatabase(schema.newConnection());
     addTearDown(db.close);
-    await verifier.migrateAndValidate(db, 4);
+    await verifier.migrateAndValidate(db, 5);
 
     final transaction = (await db.select(db.transactions).get()).single;
     expect(transaction.id, 7);
@@ -47,7 +48,7 @@ void main() {
     expect(transaction.installmentPlanId, isNull);
   });
 
-  test('v2 → v4 preserva fixos e seus lançamentos', () async {
+  test('v2 → v5 preserva fixos e seus lançamentos', () async {
     final schema = await verifier.schemaAt(2);
     schema.rawDatabase
       ..execute(
@@ -67,7 +68,7 @@ void main() {
 
     final db = AppDatabase(schema.newConnection());
     addTearDown(db.close);
-    await verifier.migrateAndValidate(db, 4);
+    await verifier.migrateAndValidate(db, 5);
 
     final recurrence = (await db.select(db.recurrences).get()).single;
     expect(recurrence.dayOfMonth, 5);
@@ -77,7 +78,7 @@ void main() {
     expect(transaction.installmentNumber, isNull);
   });
 
-  test('v3 → v4: despesas até hoje ficam pagas, futuras e receitas não '
+  test('v3 → v5: despesas até hoje ficam pagas, futuras e receitas não '
       '(o celular hoje)', () async {
     // 02/11/2026 e 01/01/2100, em segundos (formato do Drift).
     const past = 1793588400;
@@ -104,7 +105,7 @@ void main() {
 
     final db = AppDatabase(schema.newConnection());
     addTearDown(db.close);
-    await verifier.migrateAndValidate(db, 4);
+    await verifier.migrateAndValidate(db, 5);
 
     final byId = {
       for (final t in await db.select(db.transactions).get()) t.id: t,
@@ -117,5 +118,48 @@ void main() {
     expect(byId[4]!.paidAt, isNull, reason: 'parcela futura: não paga');
     expect(byId[4]!.installmentNumber, 2);
     expect(byId[2]!.amountCents, 150000);
+  });
+
+  test('v4 → v5 preserva tudo e cria as categorias de investimento '
+      '(o celular hoje)', () async {
+    const date = 1793588400;
+    final schema = await verifier.schemaAt(4);
+    schema.rawDatabase
+      ..execute(
+        'INSERT INTO categories (id, name, icon_key, color, type, archived, '
+        "sort_order) VALUES (2, 'Moradia', 'home', 0, 'expense', 0, 0)",
+      )
+      ..execute(
+        'INSERT INTO recurrences (id, amount_cents, category_id, '
+        'day_of_month, active, last_generated_month, created_at) '
+        'VALUES (3, 150000, 2, 10, 1, 202612, $date)',
+      )
+      ..execute(
+        'INSERT INTO transactions (id, amount_cents, date, category_id, '
+        'created_at, recurrence_id, paid_at) '
+        'VALUES (9, 150000, $date, 2, $date, 3, $date)',
+      );
+
+    final db = AppDatabase(schema.newConnection());
+    addTearDown(db.close);
+    await verifier.migrateAndValidate(db, 5);
+
+    final transaction = (await db.select(db.transactions).get()).single;
+    expect(transaction.paidAt, isNotNull);
+    expect(transaction.recurrenceId, 3);
+    expect(transaction.investmentId, isNull);
+    expect(transaction.investmentFlow, isNull);
+    final recurrence = (await db.select(db.recurrences).get()).single;
+    expect(recurrence.investmentId, isNull);
+
+    final investmentCategories = await (db.select(
+      db.categories,
+    )..where((c) => c.type.equalsValue(TransactionType.investment))).get();
+    expect(investmentCategories.map((c) => c.name), [
+      'Reserva de emergência',
+      'Aposentadoria',
+      'Viagem',
+    ]);
+    expect(await db.select(db.investments).get(), isEmpty);
   });
 }

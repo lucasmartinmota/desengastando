@@ -1,6 +1,7 @@
 import 'package:desengastando/core/date/year_month.dart';
 import 'package:desengastando/data/database/app_database.dart';
 import 'package:desengastando/data/database/tables.dart';
+import 'package:desengastando/features/investments/domain/investment_flow.dart';
 import 'package:desengastando/features/recurrences/domain/recurrence_schedule.dart';
 import 'package:desengastando/features/recurrences/domain/recurrence_with_category.dart';
 import 'package:desengastando/features/transactions/domain/payment_method.dart';
@@ -8,7 +9,7 @@ import 'package:drift/drift.dart';
 
 part 'recurrences_dao.g.dart';
 
-@DriftAccessor(tables: [Recurrences, Categories, Transactions])
+@DriftAccessor(tables: [Recurrences, Categories, Transactions, Investments])
 class RecurrencesDao extends DatabaseAccessor<AppDatabase>
     with _$RecurrencesDaoMixin {
   RecurrencesDao(super.attachedDatabase);
@@ -21,6 +22,10 @@ class RecurrencesDao extends DatabaseAccessor<AppDatabase>
             categories,
             categories.id.equalsExp(recurrences.categoryId),
           ),
+          leftOuterJoin(
+            investments,
+            investments.id.equalsExp(recurrences.investmentId),
+          ),
         ])..orderBy([
           OrderingTerm.desc(recurrences.active),
           OrderingTerm.asc(recurrences.dayOfMonth),
@@ -32,6 +37,7 @@ class RecurrencesDao extends DatabaseAccessor<AppDatabase>
           RecurrenceWithCategory(
             recurrence: row.readTable(recurrences),
             category: row.readTable(categories),
+            investmentName: row.readTableOrNull(investments)?.name,
           ),
       ],
     );
@@ -49,6 +55,8 @@ class RecurrencesDao extends DatabaseAccessor<AppDatabase>
     required bool includeCurrentMonth,
     String? description,
     PaymentMethod? paymentMethod,
+    int? investmentId,
+    InvestmentFlow? investmentFlow,
     DateTime? now,
   }) async {
     final today = now ?? DateTime.now();
@@ -64,6 +72,8 @@ class RecurrencesDao extends DatabaseAccessor<AppDatabase>
         dayOfMonth: dayOfMonth,
         description: Value(description),
         paymentMethod: Value(paymentMethod),
+        investmentId: Value(investmentId),
+        investmentFlow: Value(investmentFlow),
         lastGeneratedMonth: lastGenerated.key,
       ),
     );
@@ -83,6 +93,8 @@ class RecurrencesDao extends DatabaseAccessor<AppDatabase>
           dayOfMonth: date.day,
           description: entry.description,
           paymentMethod: entry.paymentMethod,
+          investmentId: entry.investmentId,
+          investmentFlow: entry.investmentFlow,
           lastGeneratedMonth: YearMonth.fromDate(date).key,
         ),
       );
@@ -192,6 +204,8 @@ class RecurrencesDao extends DatabaseAccessor<AppDatabase>
               categoryId: r.categoryId,
               description: Value(r.description),
               paymentMethod: Value(r.paymentMethod),
+              investmentId: Value(r.investmentId),
+              investmentFlow: Value(r.investmentFlow),
               recurrenceId: Value(r.id),
             ),
         ]);

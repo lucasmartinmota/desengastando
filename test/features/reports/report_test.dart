@@ -1,5 +1,7 @@
 import 'package:desengastando/core/date/year_month.dart';
 import 'package:desengastando/data/database/app_database.dart';
+import 'package:desengastando/features/investments/domain/investment_flow.dart';
+import 'package:desengastando/features/investments/domain/investment_kind.dart';
 import 'package:desengastando/features/reports/data/report_pdf.dart';
 import 'package:desengastando/features/reports/data/report_service.dart';
 import 'package:desengastando/features/reports/domain/report_period.dart';
@@ -113,6 +115,41 @@ void main() {
       expect(byCategory.first.count, 2);
       expect(byCategory.first.ratio, closeTo(50000 / 60000, 1e-9));
       expect(data.incomeByCategory.single.ratio, 1);
+    });
+
+    test('aportes e resgates entram no saldo e no PDF', () async {
+      final [category, ...] = await db.categoriesDao
+          .watchCategories(type: TransactionType.investment)
+          .first;
+      final id = await db.investmentsDao.createInvestment(
+        InvestmentsCompanion.insert(
+          name: 'Caixinha',
+          categoryId: category.id,
+          kind: InvestmentKind.cdi,
+          rateHundredths: const Value(10000),
+        ),
+        initialCents: 100000,
+        initialDate: DateTime(2026, 11, 3),
+      );
+      await db.transactionsDao.addTransaction(
+        TransactionsCompanion.insert(
+          amountCents: 30000,
+          date: DateTime(2026, 11, 20),
+          categoryId: category.id,
+          investmentId: Value(id),
+          investmentFlow: const Value(InvestmentFlow.withdrawal),
+        ),
+      );
+      await add(salario, 500000, DateTime(2026, 11, 5));
+
+      final data = await service.load(
+        ReportPeriod.month(const YearMonth(2026, 11)),
+      );
+      expect(data.investedCents, 70000);
+      expect(data.expenseCents, 0);
+      expect(data.balanceCents, 430000);
+      final bytes = await service.buildPdf(data);
+      expect(String.fromCharCodes(bytes.take(5)), '%PDF-');
     });
 
     test('período vazio', () async {

@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:desengastando/data/database/app_database.dart';
 import 'package:desengastando/features/backup/data/backup_service.dart';
+import 'package:desengastando/features/investments/domain/investment_flow.dart';
+import 'package:desengastando/features/investments/domain/investment_kind.dart';
 import 'package:desengastando/features/transactions/domain/payment_method.dart';
 import 'package:desengastando/features/transactions/domain/transaction_type.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -60,6 +62,31 @@ void main() {
       count: 3,
       totalCents: 300000,
     );
+    final reserve =
+        (await db.categoriesDao
+                .watchCategories(type: TransactionType.investment)
+                .first)
+            .first;
+    final investmentId = await db
+        .into(db.investments)
+        .insert(
+          InvestmentsCompanion.insert(
+            name: 'Caixinha',
+            categoryId: reserve.id,
+            kind: InvestmentKind.cdi,
+            rateHundredths: const Value(10000),
+          ),
+        );
+    await db.transactionsDao.addTransaction(
+      TransactionsCompanion.insert(
+        amountCents: 50000,
+        date: DateTime(2026, 11, 5),
+        categoryId: reserve.id,
+        investmentId: Value(investmentId),
+        investmentFlow: const Value(InvestmentFlow.deposit),
+        paidAt: Value(DateTime(2026, 11, 5)),
+      ),
+    );
   }
 
   test('exporta e restaura tudo, inclusive ids e arquivadas', () async {
@@ -87,6 +114,14 @@ void main() {
       transactions.where((t) => t.recurrenceId == recurrence.id),
       hasLength(13),
     );
+    final investment = (await other.select(other.investments).get()).single;
+    expect(investment.kind, InvestmentKind.cdi);
+    expect(
+      transactions
+          .singleWhere((t) => t.investmentId == investment.id)
+          .investmentFlow,
+      InvestmentFlow.deposit,
+    );
     final plan = (await other.select(other.installmentPlans).get()).single;
     expect(
       transactions.where((t) => t.installmentPlanId == plan.id),
@@ -99,12 +134,14 @@ void main() {
     final data = jsonDecode(await service.exportJson()) as Map<String, dynamic>
       ..['format'] = 1
       ..remove('recurrences')
-      ..remove('installmentPlans');
+      ..remove('installmentPlans')
+      ..remove('investments');
     // Formato 1 não tinha fixos nem parcelas.
     data['transactions'] = [
       for (final t in data['transactions'] as List)
         if ((t as Map<String, dynamic>)['recurrenceId'] == null &&
-            t['installmentPlanId'] == null)
+            t['installmentPlanId'] == null &&
+            t['investmentId'] == null)
           t
             ..remove('recurrenceId')
             ..remove('installmentPlanId')
@@ -119,10 +156,14 @@ void main() {
   test('formato 3: despesas até hoje ficam pagas, futuras não', () async {
     await seed();
     final data = jsonDecode(await service.exportJson()) as Map<String, dynamic>
-      ..['format'] = 3;
-    for (final t in data['transactions'] as List) {
-      (t as Map<String, dynamic>).remove('paidAt');
-    }
+      ..['format'] = 3
+      ..remove('investments');
+    // Formato 3 não tinha investimentos nem paidAt.
+    data['transactions'] = [
+      for (final t in data['transactions'] as List)
+        if ((t as Map<String, dynamic>)['investmentId'] == null)
+          t..remove('paidAt'),
+    ];
     // "Hoje" é 10/12/2026: as parcelas de 10/11 e 10/12 e o fixo de 08/12
     // já venceram; a parcela de 10/01 e o fixo de 08/01 ainda não.
     final contents = service.parse(
@@ -156,7 +197,7 @@ void main() {
       throwsA(isA<BackupFormatException>()),
     );
     expect(
-      () => service.parse(jsonEncode({'app': 'desengastando', 'format': 4})),
+      () => service.parse(jsonEncode({'app': 'desengastando', 'format': 5})),
       throwsA(isA<BackupFormatException>()),
     );
   });

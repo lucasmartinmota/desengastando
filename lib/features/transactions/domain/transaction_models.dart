@@ -1,5 +1,6 @@
 import 'package:desengastando/core/date/year_month.dart';
 import 'package:desengastando/data/database/app_database.dart';
+import 'package:desengastando/features/investments/domain/investment_flow.dart';
 import 'package:desengastando/features/transactions/domain/paid_status.dart';
 import 'package:desengastando/features/transactions/domain/transaction_type.dart';
 import 'package:flutter/foundation.dart';
@@ -11,6 +12,7 @@ class TransactionWithCategory {
     required this.transaction,
     required this.category,
     this.installmentCount,
+    this.investmentName,
   });
 
   final Transaction transaction;
@@ -18,6 +20,16 @@ class TransactionWithCategory {
 
   /// Total de parcelas, quando é parcela de uma compra parcelada.
   final int? installmentCount;
+
+  /// Nome do investimento, quando é um aporte ou resgate.
+  final String? investmentName;
+
+  /// O que identifica o lançamento numa lista: a descrição, o investimento
+  /// ou, sem nenhum dos dois, a categoria.
+  String get title => switch (transaction.description) {
+    final text? when text.isNotEmpty => text,
+    _ => investmentName ?? category.name,
+  };
 
   /// `3/10` para a 3ª de 10 parcelas; `null` se não for parcela.
   String? get installmentLabel {
@@ -31,9 +43,18 @@ class TransactionWithCategory {
       transaction.date.isAfter((today ?? DateTime.now()).dateOnly);
 
   bool get isExpense => category.type == TransactionType.expense;
+  bool get isInvestment => category.type == TransactionType.investment;
 
-  /// Despesa já paga. Receitas não são marcadas: contam pela data.
+  /// Tem o check de pago/efetivado: despesas e movimentos de investimento.
+  /// Receitas não são marcadas: contam pela data.
+  bool get isCheckable => isExpense || isInvestment;
+
+  /// Despesa paga ou movimento de investimento efetivado.
   bool get isPaid => transaction.paidAt != null;
+
+  /// Aporte (sai do saldo) ou resgate (volta); nulo fora de investimentos.
+  InvestmentFlow? get investmentFlow =>
+      isInvestment ? transaction.investmentFlow : null;
 
   /// Despesa não paga com o vencimento antes de hoje.
   bool isOverdue({DateTime? now}) =>
@@ -44,15 +65,21 @@ class TransactionWithCategory {
         now: now,
       );
 
-  /// Valor com sinal: negativo para despesa, positivo para receita.
-  int get signedCents => category.type == TransactionType.expense
-      ? -transaction.amountCents
-      : transaction.amountCents;
+  /// Valor com sinal, do ponto de vista do saldo: negativo para despesa e
+  /// aporte, positivo para receita e resgate.
+  int get signedCents => switch (category.type) {
+    TransactionType.expense => -transaction.amountCents,
+    TransactionType.income => transaction.amountCents,
+    TransactionType.investment =>
+      transaction.investmentFlow == InvestmentFlow.withdrawal
+          ? transaction.amountCents
+          : -transaction.amountCents,
+  };
 }
 
 /// Totais de um mês, em centavos.
 ///
-/// Saldo atual − falta pagar = previsto: quando tudo estiver pago, os dois
+/// Quando tudo estiver recebido, pago e efetivado, saldo atual e previsto
 /// se encontram.
 @immutable
 class MonthSummary {
@@ -61,6 +88,10 @@ class MonthSummary {
     required this.expenseCents,
     required this.receivedIncomeCents,
     required this.paidExpenseCents,
+    this.depositCents = 0,
+    this.withdrawalCents = 0,
+    this.effectiveDepositCents = 0,
+    this.effectiveWithdrawalCents = 0,
   });
 
   static const empty = MonthSummary(
@@ -82,11 +113,27 @@ class MonthSummary {
   /// Despesas marcadas como pagas.
   final int paidExpenseCents;
 
-  /// Quanto sobra no fim do mês, com tudo recebido e pago.
-  int get forecastCents => incomeCents - expenseCents;
+  /// Aportes do mês (efetivados ou não) e os já efetivados.
+  final int depositCents;
+  final int effectiveDepositCents;
 
-  /// O que já entrou menos o que já foi pago.
-  int get currentBalanceCents => receivedIncomeCents - paidExpenseCents;
+  /// Resgates do mês (efetivados ou não) e os já efetivados.
+  final int withdrawalCents;
+  final int effectiveWithdrawalCents;
+
+  /// Quanto foi para investimentos no mês, líquido de resgates.
+  int get netInvestedCents => depositCents - withdrawalCents;
+
+  /// Quanto sobra no fim do mês, com tudo recebido, pago e efetivado.
+  int get forecastCents => incomeCents - expenseCents - netInvestedCents;
+
+  /// O que já entrou menos o que já saiu (contas pagas e aportes
+  /// efetivados; resgates efetivados voltam).
+  int get currentBalanceCents =>
+      receivedIncomeCents -
+      paidExpenseCents -
+      effectiveDepositCents +
+      effectiveWithdrawalCents;
 
   /// Despesas do mês ainda não pagas.
   int get toPayCents => expenseCents - paidExpenseCents;
@@ -97,7 +144,11 @@ class MonthSummary {
       other.incomeCents == incomeCents &&
       other.expenseCents == expenseCents &&
       other.receivedIncomeCents == receivedIncomeCents &&
-      other.paidExpenseCents == paidExpenseCents;
+      other.paidExpenseCents == paidExpenseCents &&
+      other.depositCents == depositCents &&
+      other.withdrawalCents == withdrawalCents &&
+      other.effectiveDepositCents == effectiveDepositCents &&
+      other.effectiveWithdrawalCents == effectiveWithdrawalCents;
 
   @override
   int get hashCode => Object.hash(
@@ -105,12 +156,18 @@ class MonthSummary {
     expenseCents,
     receivedIncomeCents,
     paidExpenseCents,
+    depositCents,
+    withdrawalCents,
+    effectiveDepositCents,
+    effectiveWithdrawalCents,
   );
 
   @override
   String toString() =>
       'MonthSummary(income: $incomeCents ($receivedIncomeCents recebidas), '
-      'expense: $expenseCents ($paidExpenseCents pagas))';
+      'expense: $expenseCents ($paidExpenseCents pagas), '
+      'deposits: $depositCents ($effectiveDepositCents efetivados), '
+      'withdrawals: $withdrawalCents ($effectiveWithdrawalCents efetivados))';
 }
 
 /// Total gasto em uma categoria num período.

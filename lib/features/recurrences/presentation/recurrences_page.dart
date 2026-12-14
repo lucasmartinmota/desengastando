@@ -11,7 +11,7 @@ import 'package:desengastando/features/transactions/domain/transaction_type.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// Lista de lançamentos fixos (receitas e contas que se repetem todo mês).
+/// Lista de lançamentos fixos (receitas, contas e aportes de todo mês).
 class RecurrencesPage extends ConsumerWidget {
   const RecurrencesPage({super.key});
 
@@ -50,6 +50,7 @@ class RecurrencesPage extends ConsumerWidget {
               for (final type in [
                 TransactionType.income,
                 TransactionType.expense,
+                TransactionType.investment,
               ])
                 if (ofType(type) case final list when list.isNotEmpty)
                   _Section(type: type, items: list),
@@ -72,7 +73,8 @@ class _Section extends StatelessWidget {
     final theme = Theme.of(context);
     final monthly = items
         .where((r) => r.recurrence.active)
-        .fold(0, (sum, r) => sum + r.recurrence.amountCents);
+        .fold(0, (sum, r) => sum + r.signedCents)
+        .abs();
     final headerStyle = theme.textTheme.labelLarge?.copyWith(
       fontWeight: FontWeight.w700,
       color: theme.colorScheme.onSurfaceVariant,
@@ -86,9 +88,11 @@ class _Section extends StatelessWidget {
           child: Row(
             children: [
               Text(
-                type == TransactionType.income
-                    ? 'Receitas fixas'
-                    : 'Contas fixas',
+                switch (type) {
+                  TransactionType.income => 'Receitas fixas',
+                  TransactionType.expense => 'Contas fixas',
+                  TransactionType.investment => 'Investimentos fixos',
+                },
                 style: headerStyle,
               ),
               const Spacer(),
@@ -114,8 +118,6 @@ class _RecurrenceTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final recurrence = item.recurrence;
-    final description = recurrence.description;
-    final isExpense = item.category.type == TransactionType.expense;
     final schedule = recurrence.active
         ? 'Todo dia ${recurrence.dayOfMonth} · próximo '
               '${DateLabels.day(item.nextDate()).toLowerCase()}'
@@ -125,20 +127,16 @@ class _RecurrenceTile extends StatelessWidget {
       onTap: () => RecurrenceFormSheet.show(context, initial: item),
       leading: CategoryAvatar(category: item.category),
       title: Text(
-        description == null || description.isEmpty
-            ? item.category.name
-            : description,
+        item.title,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
       subtitle: Text(schedule),
       trailing: Text(
-        CurrencyFormatter.formatSigned(
-          isExpense ? -recurrence.amountCents : recurrence.amountCents,
-        ),
+        CurrencyFormatter.formatSigned(item.signedCents),
         style: AppTheme.money(theme.textTheme.titleSmall).copyWith(
           fontWeight: FontWeight.w700,
-          color: isExpense ? context.finance.expense : context.finance.income,
+          color: item.category.type.colorOf(context),
         ),
       ),
     );

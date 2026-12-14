@@ -29,20 +29,29 @@ class MonthSwitcher extends ConsumerWidget implements PreferredSizeWidget {
             icon: const Icon(Icons.chevron_left_rounded),
             onPressed: notifier.previous,
           ),
-          TextButton(
-            onPressed: isCurrent ? null : notifier.goToCurrent,
-            style: TextButton.styleFrom(
-              disabledForegroundColor: Theme.of(context).colorScheme.onSurface,
-              textStyle: Theme.of(context).textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
+          // Flexível: com fonte grande, o nome do mês encolhe.
+          Flexible(
+            child: TextButton(
+              onPressed: isCurrent ? null : notifier.goToCurrent,
+              style: TextButton.styleFrom(
+                disabledForegroundColor: Theme.of(
+                  context,
+                ).colorScheme.onSurface,
+                textStyle: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
               ),
-            ),
-            // Troca suave do rótulo ao mudar de mês.
-            child: AnimatedSwitcher(
-              duration: MediaQuery.disableAnimationsOf(context)
-                  ? Duration.zero
-                  : const Duration(milliseconds: 200),
-              child: Text(DateLabels.month(month), key: ValueKey(month)),
+              // Troca suave do rótulo ao mudar de mês.
+              child: AnimatedSwitcher(
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 200),
+                child: FittedBox(
+                  key: ValueKey(month),
+                  fit: BoxFit.scaleDown,
+                  child: Text(DateLabels.month(month)),
+                ),
+              ),
             ),
           ),
           IconButton(

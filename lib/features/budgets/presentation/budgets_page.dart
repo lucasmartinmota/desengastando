@@ -52,7 +52,12 @@ class BudgetsPage extends ConsumerWidget {
             );
           }
           return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+            padding: EdgeInsets.fromLTRB(
+              16,
+              8,
+              16,
+              96 + MediaQuery.paddingOf(context).bottom,
+            ),
             children: [
               _TotalsCard(items: items),
               const SizedBox(height: 16),

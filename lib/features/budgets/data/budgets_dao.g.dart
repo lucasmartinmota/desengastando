@@ -6,6 +6,7 @@ part of 'budgets_dao.dart';
 mixin _$BudgetsDaoMixin on DatabaseAccessor<AppDatabase> {
   $CategoriesTable get categories => attachedDatabase.categories;
   $BudgetsTable get budgets => attachedDatabase.budgets;
+  $InvestmentsTable get investments => attachedDatabase.investments;
   $RecurrencesTable get recurrences => attachedDatabase.recurrences;
   $InstallmentPlansTable get installmentPlans =>
       attachedDatabase.installmentPlans;
@@ -20,6 +21,8 @@ class BudgetsDaoManager {
       $$CategoriesTableTableManager(_db.attachedDatabase, _db.categories);
   $$BudgetsTableTableManager get budgets =>
       $$BudgetsTableTableManager(_db.attachedDatabase, _db.budgets);
+  $$InvestmentsTableTableManager get investments =>
+      $$InvestmentsTableTableManager(_db.attachedDatabase, _db.investments);
   $$RecurrencesTableTableManager get recurrences =>
       $$RecurrencesTableTableManager(_db.attachedDatabase, _db.recurrences);
   $$InstallmentPlansTableTableManager get installmentPlans =>

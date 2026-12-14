@@ -183,9 +183,17 @@ class _CategoryFormSheetState extends ConsumerState<CategoryFormSheet> {
                     )
                   else
                     SegmentedButton<TransactionType>(
+                      showSelectedIcon: false,
                       segments: [
                         for (final type in TransactionType.values)
-                          ButtonSegment(value: type, label: Text(type.label)),
+                          ButtonSegment(
+                            value: type,
+                            label: Text(
+                              type.label,
+                              maxLines: 1,
+                              softWrap: false,
+                            ),
+                          ),
                       ],
                       selected: {_type},
                       onSelectionChanged: (selection) =>

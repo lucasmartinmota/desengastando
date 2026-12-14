@@ -62,9 +62,9 @@ abstract final class AppTheme {
           borderSide: BorderSide.none,
         ),
       ),
-      navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: scheme.surfaceContainer,
-        indicatorColor: scheme.primaryContainer,
+      // Flutuantes, para não virarem uma faixa atrás da barra de vidro.
+      snackBarTheme: const SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
       ),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),

@@ -1,3 +1,4 @@
+import 'package:desengastando/app/glass_nav_bar.dart';
 import 'package:desengastando/features/budgets/presentation/budget_tile.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,7 +17,7 @@ Future<void> _tapVisible(WidgetTester tester, Finder finder) async {
 Future<void> _goTo(WidgetTester tester, String tab) async {
   await tester.tap(
     find.descendant(
-      of: find.byType(NavigationBar),
+      of: find.byType(GlassNavBar),
       matching: find.text(tab),
     ),
   );

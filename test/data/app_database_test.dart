@@ -27,9 +27,16 @@ void main() {
       final incomes = await db.categoriesDao
           .watchCategories(type: TransactionType.income)
           .first;
+      final investments = await db.categoriesDao
+          .watchCategories(type: TransactionType.investment)
+          .first;
       expect(expenses.map((c) => c.name), contains('Alimentação'));
       expect(incomes.map((c) => c.name), contains('Salário'));
-      expect(expenses.length + incomes.length, all.length);
+      expect(investments.map((c) => c.name), contains('Reserva de emergência'));
+      expect(
+        expenses.length + incomes.length + investments.length,
+        all.length,
+      );
     });
 
     test('chaves estrangeiras estão ativas', () async {

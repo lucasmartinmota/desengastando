@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:desengastando/core/formatters/currency_formatter.dart';
 import 'package:desengastando/data/database/app_database.dart';
 import 'package:desengastando/features/transactions/domain/paid_status.dart';
+import 'package:desengastando/features/transactions/domain/transaction_models.dart';
 import 'package:desengastando/features/transactions/domain/transaction_type.dart';
 import 'package:drift/drift.dart';
 import 'package:intl/intl.dart';
@@ -25,6 +26,7 @@ class BackupContents {
     required this.budgets,
     required this.recurrences,
     required this.installmentPlans,
+    required this.investments,
     required this.exportedAt,
   });
 
@@ -33,6 +35,7 @@ class BackupContents {
   final List<Budget> budgets;
   final List<Recurrence> recurrences;
   final List<InstallmentPlan> installmentPlans;
+  final List<Investment> investments;
   final DateTime exportedAt;
 }
 
@@ -51,8 +54,10 @@ class BackupService {
   /// 2: inclui `recurrences` (lançamentos fixos).
   /// 3: inclui `installmentPlans` (compras parceladas).
   /// 4: inclui `transactions.paidAt` (despesa paga ou não).
+  /// 5: inclui `investments` e, nos lançamentos e fixos, `investmentId` e
+  /// `investmentFlow`. As taxas de mercado (cache) ficam de fora.
   /// Backups de formatos anteriores continuam sendo aceitos.
-  static const format = 4;
+  static const format = 5;
 
   Future<String> exportJson({DateTime? now}) async {
     final categories = await _db.select(_db.categories).get();
@@ -60,6 +65,7 @@ class BackupService {
     final budgets = await _db.select(_db.budgets).get();
     final recurrences = await _db.select(_db.recurrences).get();
     final plans = await _db.select(_db.installmentPlans).get();
+    final investments = await _db.select(_db.investments).get();
     final data = {
       'app': appId,
       'format': format,
@@ -70,6 +76,7 @@ class BackupService {
       'budgets': [for (final b in budgets) b.toJson()],
       'recurrences': [for (final r in recurrences) r.toJson()],
       'installmentPlans': [for (final p in plans) p.toJson()],
+      'investments': [for (final i in investments) i.toJson()],
     };
     return const JsonEncoder.withIndent('  ').convert(data);
   }
@@ -127,6 +134,12 @@ class BackupService {
                 for (final json in list('installmentPlans'))
                   InstallmentPlan.fromJson(json),
               ],
+        investments: version < 5
+            ? const []
+            : [
+                for (final json in list('investments'))
+                  Investment.fromJson(json),
+              ],
         exportedAt: DateTime.parse(decoded['exportedAt'] as String),
       );
     } on Object {
@@ -161,10 +174,12 @@ class BackupService {
     await _db.delete(_db.transactions).go();
     await _db.delete(_db.recurrences).go();
     await _db.delete(_db.installmentPlans).go();
+    await _db.delete(_db.investments).go();
     await _db.delete(_db.categories).go();
     await _db.batch((b) {
       b
         ..insertAll(_db.categories, contents.categories)
+        ..insertAll(_db.investments, contents.investments)
         ..insertAll(_db.recurrences, contents.recurrences)
         ..insertAll(_db.installmentPlans, contents.installmentPlans)
         ..insertAll(_db.transactions, contents.transactions)
@@ -202,23 +217,26 @@ class BackupService {
     for (final row in rows) {
       final t = row.readTable(_db.transactions);
       final c = row.readTable(_db.categories);
-      final signed = c.type == TransactionType.expense
-          ? -t.amountCents
-          : t.amountCents;
+      final signed = TransactionWithCategory(
+        transaction: t,
+        category: c,
+      ).signedCents;
       buffer.writeln(
         _csvLine([
           dateFormat.format(t.date),
-          c.type.label,
+          // Investimento: "Aporte" ou "Resgate".
+          t.investmentFlow?.pastLabel ?? c.type.label,
           c.name,
           t.description ?? '',
           t.paymentMethod?.label ?? '',
           // Sem separador de milhar: planilhas leem "-1234,56" como número.
           CurrencyFormatter.formatPlain(signed).replaceAll('.', ''),
-          // Receitas não são marcadas: ficam em branco.
-          if (c.type == TransactionType.expense)
-            t.paidAt == null ? 'Não' : 'Sim'
+          // Pago (despesa) ou efetivado (investimento). Receitas não são
+          // marcadas: ficam em branco.
+          if (c.type == TransactionType.income)
+            ''
           else
-            '',
+            t.paidAt == null ? 'Não' : 'Sim',
         ]),
       );
     }

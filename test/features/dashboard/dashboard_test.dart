@@ -143,6 +143,9 @@ void main() {
       findsOneWidget,
     );
 
+    // Na tela baixa do teste, o FAB cobre a linha: rola antes de tocar.
+    await tester.drag(find.byType(ListView), const Offset(0, -150));
+    await tester.pumpAndSettle();
     await tester.tap(
       find.descendant(
         of: section,

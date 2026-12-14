@@ -73,7 +73,12 @@ class DashboardPage extends ConsumerWidget {
         child: const Icon(Icons.add_rounded),
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          8,
+          16,
+          96 + MediaQuery.paddingOf(context).bottom,
+        ),
         children: [
           _BalanceCard(
             summary: summary,
@@ -254,6 +259,19 @@ class _BalanceCard extends StatelessWidget {
                     color: context.finance.expense,
                   ),
                 ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: _Stat(
+                    key: const Key('invested'),
+                    label: 'Investimentos',
+                    cents: summary.netInvestedCents,
+                    color: context.finance.investment,
+                  ),
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: _Stat(
@@ -345,7 +363,7 @@ class _Stat extends StatelessWidget {
             color: theme.colorScheme.onSurfaceVariant,
           ),
         ),
-        // Três valores lado a lado: encolhe em vez de cortar os milhares.
+        // Encolhe em vez de cortar os milhares (fonte grande, milhões).
         FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,

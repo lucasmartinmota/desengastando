@@ -1,6 +1,6 @@
 # Desengastando 😮‍💨
 
-Controle de gastos pessoal, simples e **offline**, para Android e iOS.
+Controle de gastos e investimentos pessoal, simples e **offline**, para Android e iOS.
 
 Não tem cadastro, login nem nuvem: tudo fica só no seu celular.
 
@@ -9,8 +9,8 @@ Não tem cadastro, login nem nuvem: tudo fica só no seu celular.
 ### Android
 
 1. Na página de [Releases](../../releases/latest), baixe o APK:
-   - `Desengastando-0.2.0-arm64.apk`: serve para quase todos os celulares de 2017 para cá.
-   - `Desengastando-0.2.0-arm32.apk`: só para aparelhos bem antigos, se o primeiro não instalar.
+   - `Desengastando-0.4.0-arm64.apk`: serve para quase todos os celulares de 2017 para cá.
+   - `Desengastando-0.4.0-arm32.apk`: só para aparelhos bem antigos, se o primeiro não instalar.
 2. Abra o arquivo baixado. Na primeira vez, o Android pede para permitir
    **"Instalar apps desconhecidos"** para o navegador ou o gerenciador de arquivos. Permita.
 3. Toque em **Instalar**.
@@ -85,10 +85,11 @@ Receitas não precisam ser marcadas: entram no saldo quando chega a data delas.
 
 A aba **Resumo** mostra:
 
-- o **saldo atual**: receitas que já chegaram menos as despesas já pagas;
+- o **saldo atual**: receitas que já chegaram menos as despesas já pagas e o
+  que você já investiu;
 - quanto **falta pagar** no mês;
-- **receitas**, **despesas** e o **previsto**, que é quanto sobra no fim do mês
-  depois de pagar tudo;
+- **receitas**, **despesas**, **investimentos** do mês e o **previsto**, que é
+  quanto sobra no fim do mês depois de pagar e investir tudo;
 - as contas vencidas, se houver;
 - a comparação com o mês anterior;
 - quanto foi para cada categoria;
@@ -100,13 +101,38 @@ Na aba **Orçamentos**, você define um limite mensal para uma categoria de desp
 (por exemplo, "Mercado: R$ 800"). A barra mostra quanto já foi gasto. O app avisa
 quando você chega a **80%** do limite e quando passa dele.
 
+### Investimentos
+
+Na aba **Investimentos** você cadastra sua caixinha, CDB, Tesouro ou poupança e vê
+quanto vale hoje e quanto deve valer daqui a 1, 6 e 12 meses.
+
+1. Toque em **Novo investimento** e dê um nome.
+2. Escolha a categoria (dá para criar outras, com o ícone que quiser).
+3. Escolha como ele rende:
+   - **% do CDI:** caixinhas, CDB, LCI e LCA. Informe o percentual (por exemplo, 110%).
+   - **Prefixado:** informe a taxa ao ano.
+   - **IPCA +:** informe a taxa acima da inflação.
+   - **Poupança:** não precisa informar nada.
+   - **Outros:** ações, fundos, cripto. Não tem previsão: você atualiza o valor à mão.
+4. Se já tem dinheiro nele, informe o valor e a **data em que aplicou**.
+
+**Aplicar e resgatar:** use os botões na tela do investimento, ou toque em **+** e
+escolha **Investimento**. O dinheiro só sai do saldo (ou volta, no resgate) quando o
+lançamento está **efetivado**. Para investir todo mês, escolha **Fixo**.
+
+**Taxas:** o app busca CDI, Selic e IPCA quando você abre a aba, e mostra de quando
+são. Toque nelas para digitar outro valor.
+
+> Os valores são **estimativas** com as taxas de hoje. Já descontam o imposto de renda
+> no valor líquido, mas não consideram IOF nem taxas da corretora.
+
 ### Relatório em PDF
 
 Na aba **Resumo**, toque no ícone de PDF no topo da tela, ou vá em **Ajustes → Exportar
 relatório em PDF**. Escolha um **mês** ou um **período** qualquer e toque em **Gerar PDF**.
 O relatório mostra:
 
-- receitas, despesas e saldo do período;
+- receitas, despesas, investimentos e saldo do período;
 - quanto foi para cada categoria;
 - todos os lançamentos, com data, categoria e forma de pagamento.
 
@@ -121,7 +147,7 @@ pode ser **arquivada**: ela sai da lista na hora de lançar, mas o histórico fi
 
 ## Seus dados e o backup
 
-Os dados ficam **somente no seu celular** e nada é enviado para a internet. Mas,
+Os dados ficam **somente no seu celular** e nenhum deles é enviado para a internet. Mas,
 se você desinstalar o app, trocar de celular ou perder o aparelho, os dados vão
 junto. Por isso:
 
@@ -138,7 +164,8 @@ junto. Por isso:
 Sim. É de código aberto ([MIT](LICENSE)), sem anúncios e sem coleta de dados.
 
 **Precisa de internet?**
-Não. O app funciona 100% offline.
+Só para atualizar as taxas dos investimentos (CDI, Selic e IPCA), que vêm do Banco
+Central ou da BrasilAPI. Nenhum dado seu é enviado. O resto funciona offline.
 
 **Meu fixo não aparece num mês muito distante.**
 Os fixos são lançados com até 12 meses de antecedência. Os meses seguintes vão

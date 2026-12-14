@@ -39,9 +39,7 @@ class _CategoriesPageState extends State<CategoriesPage>
           controller: _tabs,
           tabs: [
             for (final type in TransactionType.values)
-              Tab(
-                text: type == TransactionType.expense ? 'Despesas' : 'Receitas',
-              ),
+              Tab(text: type.pluralLabel),
           ],
         ),
       ),

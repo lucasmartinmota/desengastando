@@ -2,10 +2,14 @@
 ///
 /// Persistido como texto (`name`): renomear um valor exige migração.
 enum TransactionType {
-  expense('Despesa'),
-  income('Receita');
+  expense('Despesa', 'Despesas'),
+  income('Receita', 'Receitas'),
 
-  const TransactionType(this.label);
+  /// Aporte ou resgate de um investimento (`transactions.investmentId`).
+  investment('Investimento', 'Investimentos');
+
+  const TransactionType(this.label, this.pluralLabel);
 
   final String label;
+  final String pluralLabel;
 }

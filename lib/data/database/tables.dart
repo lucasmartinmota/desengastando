@@ -2,6 +2,8 @@
 // lê essa expressão estaticamente, ela nunca é executada em recursão.
 // ignore_for_file: recursive_getters
 
+import 'package:desengastando/features/investments/domain/investment_flow.dart';
+import 'package:desengastando/features/investments/domain/investment_kind.dart';
 import 'package:desengastando/features/transactions/domain/payment_method.dart';
 import 'package:desengastando/features/transactions/domain/transaction_type.dart';
 import 'package:drift/drift.dart';
@@ -64,10 +66,22 @@ class Transactions extends Table {
   /// Número desta parcela (1 = primeira), quando parcelada.
   IntColumn get installmentNumber => integer().nullable()();
 
-  /// Quando a despesa foi paga; nula = ainda não paga. Despesa não paga
-  /// não abate do saldo atual e, passada a data, fica vencida. Receitas
-  /// não usam: contam pela data.
+  /// Quando a despesa foi paga (ou o movimento de investimento foi
+  /// efetivado); nula = ainda não. Despesa não paga não abate do saldo
+  /// atual e, passada a data, fica vencida. Receitas não usam: contam pela
+  /// data.
   DateTimeColumn get paidAt => dateTime().nullable()();
+
+  /// Investimento deste aporte/resgate (só em categorias de investimento).
+  /// Excluir o investimento exclui os movimentos dele.
+  IntColumn get investmentId => integer().nullable().references(
+    Investments,
+    #id,
+    onDelete: KeyAction.cascade,
+  )();
+
+  /// Aplicar ou resgatar; nulo fora de investimentos.
+  TextColumn get investmentFlow => textEnum<InvestmentFlow>().nullable()();
 }
 
 /// Compra parcelada: agrupa as parcelas, que são [Transactions] normais,
@@ -104,6 +118,69 @@ class Recurrences extends Table {
   /// que cada mês saia uma vez só, mesmo que o lançamento seja apagado.
   IntColumn get lastGeneratedMonth => integer()();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+
+  /// Aporte/resgate fixo: o investimento e a direção (nulos fora deles).
+  IntColumn get investmentId => integer().nullable().references(
+    Investments,
+    #id,
+    onDelete: KeyAction.cascade,
+  )();
+  TextColumn get investmentFlow => textEnum<InvestmentFlow>().nullable()();
+}
+
+/// Um investimento (caixinha, CDB, Tesouro...). Os aportes e resgates são
+/// [Transactions] com `investmentId`; o valor de hoje e a projeção são
+/// calculados a partir deles e das taxas.
+class Investments extends Table {
+  IntColumn get id => integer().autoIncrement()();
+  TextColumn get name => text().withLength(min: 1, max: 60)();
+
+  /// Categoria do tipo investimento (com o ícone escolhido pelo usuário).
+  IntColumn get categoryId =>
+      integer().references(Categories, #id, onDelete: KeyAction.restrict)();
+  TextColumn get kind => textEnum<InvestmentKind>()();
+
+  /// Taxa em centésimos de ponto percentual: 110% do CDI = 11000;
+  /// 13,5% a.a. = 1350; IPCA + 6% = 600. Nula nos tipos sem taxa.
+  IntColumn get rateHundredths => integer().nullable()();
+
+  /// Isento de IR (LCI, LCA, poupança).
+  BoolColumn get taxExempt => boolean().withDefault(const Constant(false))();
+
+  /// Vencimento, quando houver.
+  DateTimeColumn get maturity => dateTime().nullable()();
+
+  /// Tipo "Outros": último valor informado à mão e quando.
+  IntColumn get manualValueCents => integer().nullable()();
+  DateTimeColumn get manualValueAt => dateTime().nullable()();
+
+  /// Encerrado: some da lista principal, mas o histórico fica.
+  BoolColumn get archived => boolean().withDefault(const Constant(false))();
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+}
+
+/// Cache das taxas de mercado (CDI, Selic, IPCA, TR), em % ao ano (a TR,
+/// em % ao mês). Fica fora do backup: dá para buscar de novo.
+@DataClassName('MarketRate')
+class MarketRates extends Table {
+  /// `cdi`, `selic`, `ipca12m` ou `tr`.
+  TextColumn get key => text()();
+
+  /// Último valor buscado.
+  RealColumn get annualPercent => real().nullable()();
+
+  /// Valor digitado pelo usuário; quando existe, vale no lugar do buscado.
+  RealColumn get manualPercent => real().nullable()();
+
+  /// Data a que a taxa se refere (o Banco Central informa; a BrasilAPI não).
+  DateTimeColumn get referenceDate => dateTime().nullable()();
+  DateTimeColumn get fetchedAt => dateTime().nullable()();
+
+  /// De onde veio: `bcb` ou `brasilapi`.
+  TextColumn get source => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {key};
 }
 
 /// Limite mensal de gasto por categoria de despesa (vale para todo mês).

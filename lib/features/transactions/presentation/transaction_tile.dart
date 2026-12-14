@@ -1,6 +1,7 @@
 import 'package:desengastando/app/theme/app_colors.dart';
 import 'package:desengastando/app/theme/app_theme.dart';
 import 'package:desengastando/core/formatters/currency_formatter.dart';
+import 'package:desengastando/core/formatters/date_labels.dart';
 import 'package:desengastando/features/categories/presentation/category_icons.dart';
 import 'package:desengastando/features/transactions/domain/paid_status.dart';
 import 'package:desengastando/features/transactions/domain/transaction_models.dart';
@@ -11,15 +12,21 @@ class TransactionTile extends StatelessWidget {
     required this.item,
     required this.onTap,
     this.onTogglePaid,
+    this.insideInvestment = false,
     super.key,
   });
 
   final TransactionWithCategory item;
   final VoidCallback onTap;
 
-  /// Marca/desmarca a despesa como paga (recebe o novo estado). Sem ele,
+  /// Marca/desmarca como pago ou efetivado (recebe o novo estado). Sem ele,
   /// ou em receitas, o botão de check não aparece.
   final ValueChanged<bool>? onTogglePaid;
+
+  /// Na tela do próprio investimento: o título é a data (o nome seria
+  /// repetido em toda linha) e o sinal é o do investimento, não o do saldo:
+  /// aporte soma, resgate tira.
+  final bool insideInvestment;
 
   @override
   Widget build(BuildContext context) {
@@ -30,10 +37,15 @@ class TransactionTile extends StatelessWidget {
     final description = transaction.description;
     final hasDescription = description != null && description.isNotEmpty;
     final subtitle = [
-      if (hasDescription) category.name,
+      if (item.investmentFlow case final flow?) flow.pastLabel,
+      if (hasDescription)
+        !insideInvestment ? item.investmentName ?? category.name : description,
       if (item.installmentLabel case final label?) 'Parcela $label',
       if (transaction.paymentMethod case final method?) method.label,
-      if (item.isScheduled()) 'Previsto',
+      if (item.isScheduled())
+        'Previsto'
+      else if (item.isInvestment && !item.isPaid)
+        'A efetivar',
     ].join(' · ');
     final kindIcon = transaction.installmentPlanId != null
         ? Icons.credit_card_rounded
@@ -51,16 +63,14 @@ class TransactionTile extends StatelessWidget {
           }
         : null;
 
-    final signed = item.signedCents;
-    final amountColor = signed < 0
-        ? context.finance.expense
-        : context.finance.income;
+    final signed = insideInvestment ? -item.signedCents : item.signedCents;
+    final amountColor = category.type.colorOf(context);
 
     return ListTile(
       onTap: onTap,
       leading: CategoryAvatar(category: category),
       title: Text(
-        hasDescription ? description : category.name,
+        insideInvestment ? DateLabels.day(transaction.date) : item.title,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
@@ -106,9 +116,10 @@ class TransactionTile extends StatelessWidget {
               theme.textTheme.titleSmall,
             ).copyWith(color: amountColor, fontWeight: FontWeight.w700),
           ),
-          if (onTogglePaid != null && item.isExpense)
+          if (onTogglePaid != null && item.isCheckable)
             _PaidButton(
               paid: item.isPaid,
+              isInvestment: item.isInvestment,
               onPressed: () => onTogglePaid!(!item.isPaid),
             ),
         ],
@@ -118,16 +129,26 @@ class TransactionTile extends StatelessWidget {
 }
 
 class _PaidButton extends StatelessWidget {
-  const _PaidButton({required this.paid, required this.onPressed});
+  const _PaidButton({
+    required this.paid,
+    required this.isInvestment,
+    required this.onPressed,
+  });
 
   final bool paid;
+  final bool isInvestment;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return IconButton(
-      tooltip: paid ? 'Desmarcar pagamento' : 'Marcar como paga',
+      tooltip: switch ((isInvestment, paid)) {
+        (false, true) => 'Desmarcar pagamento',
+        (false, false) => 'Marcar como paga',
+        (true, true) => 'Desmarcar efetivado',
+        (true, false) => 'Marcar como efetivado',
+      },
       onPressed: onPressed,
       icon: paid
           ? Icon(Icons.check_circle_rounded, color: scheme.primary)

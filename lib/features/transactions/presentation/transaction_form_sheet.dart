@@ -10,6 +10,8 @@ import 'package:desengastando/features/budgets/domain/budget_progress.dart';
 import 'package:desengastando/features/categories/data/categories_providers.dart';
 import 'package:desengastando/features/categories/presentation/category_form_sheet.dart';
 import 'package:desengastando/features/categories/presentation/category_icons.dart';
+import 'package:desengastando/features/investments/domain/investment_flow.dart';
+import 'package:desengastando/features/investments/presentation/investment_picker.dart';
 import 'package:desengastando/features/recurrences/data/recurrences_providers.dart';
 import 'package:desengastando/features/transactions/data/transactions_providers.dart';
 import 'package:desengastando/features/transactions/domain/installments.dart';
@@ -29,13 +31,24 @@ enum _Mode { single, fixed, installments }
 /// Pensado para registro rápido: o valor já abre focado, "Hoje" vem
 /// selecionado e só valor + categoria são obrigatórios.
 class TransactionFormSheet extends ConsumerStatefulWidget {
-  const TransactionFormSheet({this.initial, super.key});
+  const TransactionFormSheet({
+    this.initial,
+    this.investment,
+    this.flow = InvestmentFlow.deposit,
+    super.key,
+  });
 
   final TransactionWithCategory? initial;
+
+  /// Ao criar a partir de um investimento: já abre com ele escolhido.
+  final Investment? investment;
+  final InvestmentFlow flow;
 
   static Future<void> show(
     BuildContext context, {
     TransactionWithCategory? initial,
+    Investment? investment,
+    InvestmentFlow flow = InvestmentFlow.deposit,
   }) => showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -43,7 +56,11 @@ class TransactionFormSheet extends ConsumerStatefulWidget {
     useRootNavigator: true,
     useSafeArea: true,
     showDragHandle: true,
-    builder: (_) => TransactionFormSheet(initial: initial),
+    builder: (_) => TransactionFormSheet(
+      initial: initial,
+      investment: investment,
+      flow: flow,
+    ),
   );
 
   @override
@@ -56,6 +73,8 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
   late final TextEditingController _amount;
   late final TextEditingController _description;
   int? _categoryId;
+  int? _investmentId;
+  late InvestmentFlow _flow;
   late DateTime _date;
   PaymentMethod? _paymentMethod;
   _Mode _mode = _Mode.single;
@@ -72,30 +91,46 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
   bool get _isEditing => widget.initial != null;
   bool get _paid => _paidChoice ?? PaidStatus.paidByDefault(_date);
   int get _cents => CentsInputFormatter.parse(_amount.text);
-  bool get _canSave => _cents > 0 && _categoryId != null && !_saving;
+  bool get _isInvestment => _type == TransactionType.investment;
+  bool get _canSave =>
+      _cents > 0 &&
+      _categoryId != null &&
+      (!_isInvestment || _investmentId != null) &&
+      !_saving;
 
   @override
   void initState() {
     super.initState();
     final initial = widget.initial;
-    _type = initial?.category.type ?? TransactionType.expense;
+    _type =
+        initial?.category.type ??
+        (widget.investment == null
+            ? TransactionType.expense
+            : TransactionType.investment);
     _amount = TextEditingController(
       text: CentsInputFormatter.format(initial?.transaction.amountCents ?? 0),
     )..addListener(() => setState(() {}));
     _description = TextEditingController(
       text: initial?.transaction.description ?? '',
     );
-    _categoryId = initial?.category.id;
+    _categoryId = initial?.category.id ?? widget.investment?.categoryId;
+    _investmentId = initial?.transaction.investmentId ?? widget.investment?.id;
+    _flow = initial?.transaction.investmentFlow ?? widget.flow;
     _date = (initial?.transaction.date ?? DateTime.now()).dateOnly;
     _paymentMethod = initial?.transaction.paymentMethod;
     if (initial != null) _paidChoice = initial.isPaid;
   }
 
-  /// Data de pagamento a gravar: receitas não usam; ao editar uma despesa
-  /// que já estava paga, mantém a data original.
+  /// Data de pagamento (ou de efetivação) a gravar: receitas não usam; ao
+  /// editar o que já estava pago, mantém a data original.
   DateTime? get _paidAt {
-    if (_type != TransactionType.expense || !_paid) return null;
-    return widget.initial?.transaction.paidAt ?? PaidStatus.paidAtFor(_date);
+    if (_type == TransactionType.income || !_paid) return null;
+    final initial = widget.initial?.transaction;
+    // Investimento rende a partir da efetivação: mudou a data, muda ela.
+    if (_isInvestment && initial?.date.dateOnly != _date) {
+      return PaidStatus.paidAtFor(_date);
+    }
+    return initial?.paidAt ?? PaidStatus.paidAtFor(_date);
   }
 
   @override
@@ -142,8 +177,10 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
           date: _date,
           categoryId: categoryId,
           description: description,
-          paymentMethod: Value(_paymentMethod),
+          paymentMethod: Value(_isInvestment ? null : _paymentMethod),
           paidAt: Value(_paidAt),
+          investmentId: Value(_isInvestment ? _investmentId : null),
+          investmentFlow: Value(_isInvestment ? _flow : null),
         );
         switch (_mode) {
           case _Mode.single:
@@ -164,8 +201,10 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
             date: _date,
             categoryId: categoryId,
             description: description,
-            paymentMethod: Value(_paymentMethod),
+            paymentMethod: Value(_isInvestment ? null : _paymentMethod),
             paidAt: Value(_paidAt),
+            investmentId: Value(_isInvestment ? _investmentId : null),
+            investmentFlow: Value(_isInvestment ? _flow : null),
           ),
         );
       }
@@ -198,6 +237,13 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
   }
 
   String get _paidHint {
+    if (_isInvestment) {
+      return switch ((_flow, _paid)) {
+        (InvestmentFlow.deposit, true) => 'Já sai do saldo atual.',
+        (InvestmentFlow.withdrawal, true) => 'Já volta para o saldo atual.',
+        (_, false) => 'Não mexe no saldo até você marcar.',
+      };
+    }
     if (_paid) {
       return _mode == _Mode.installments && !_isEditing
           ? 'Vale para a 1ª parcela; as próximas ficam a pagar.'
@@ -323,9 +369,7 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
     final theme = Theme.of(context);
     final amountStyle = AppTheme.money(theme.textTheme.headlineMedium).copyWith(
       fontWeight: FontWeight.w800,
-      color: _type == TransactionType.expense
-          ? context.finance.expense
-          : context.finance.income,
+      color: _type.colorOf(context),
     );
     final categories = ref.watch(activeCategoriesProvider(_type));
 
@@ -365,14 +409,31 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                   ),
                   const SizedBox(height: 16),
                   SegmentedButton<TransactionType>(
+                    // Três nomes longos: sem o ✓ para caber numa linha.
+                    showSelectedIcon: false,
                     segments: [
                       for (final type in TransactionType.values)
-                        ButtonSegment(value: type, label: Text(type.label)),
+                        // Parcela não vira investimento.
+                        if (type != TransactionType.investment ||
+                            widget.initial?.transaction.installmentPlanId ==
+                                null)
+                          ButtonSegment(
+                            value: type,
+                            label: Text(
+                              type.label,
+                              maxLines: 1,
+                              softWrap: false,
+                            ),
+                          ),
                     ],
                     selected: {_type},
                     onSelectionChanged: (selection) => setState(() {
                       _type = selection.first;
                       _categoryId = null;
+                      _investmentId = null;
+                      if (_isInvestment && _mode == _Mode.installments) {
+                        _mode = _Mode.single;
+                      }
                     }),
                   ),
                   const SizedBox(height: 8),
@@ -394,48 +455,60 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                       border: InputBorder.none,
                     ),
                   ),
-                  const _SectionLabel('Categoria'),
-                  categories.when(
-                    data: (items) => Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (final category in _withInitial(items))
-                          ChoiceChip(
-                            showCheckmark: false,
-                            avatar: Icon(
-                              CategoryIcons.of(category.iconKey),
-                              color: Color(category.color),
-                              size: 18,
+                  if (_isInvestment)
+                    InvestmentPicker(
+                      selectedId: _investmentId,
+                      flow: _flow,
+                      onFlowChanged: (flow) => setState(() => _flow = flow),
+                      onSelected: (investment) => setState(() {
+                        _investmentId = investment.id;
+                        _categoryId = investment.categoryId;
+                      }),
+                    )
+                  else ...[
+                    const _SectionLabel('Categoria'),
+                    categories.when(
+                      data: (items) => Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final category in _withInitial(items))
+                            ChoiceChip(
+                              showCheckmark: false,
+                              avatar: Icon(
+                                CategoryIcons.of(category.iconKey),
+                                color: Color(category.color),
+                                size: 18,
+                              ),
+                              label: Text(category.name),
+                              selected: category.id == _categoryId,
+                              onSelected: (_) =>
+                                  setState(() => _categoryId = category.id),
                             ),
-                            label: Text(category.name),
-                            selected: category.id == _categoryId,
-                            onSelected: (_) =>
-                                setState(() => _categoryId = category.id),
+                          ActionChip(
+                            avatar: const Icon(Icons.add_rounded, size: 18),
+                            label: const Text('Nova'),
+                            tooltip: 'Nova categoria',
+                            onPressed: _createCategory,
                           ),
-                        ActionChip(
-                          avatar: const Icon(Icons.add_rounded, size: 18),
-                          label: const Text('Nova'),
-                          tooltip: 'Nova categoria',
-                          onPressed: _createCategory,
-                        ),
-                      ],
+                        ],
+                      ),
+                      loading: () => const LinearProgressIndicator(),
+                      error: (error, _) =>
+                          Text('Erro ao carregar categorias: $error'),
                     ),
-                    loading: () => const LinearProgressIndicator(),
-                    error: (error, _) =>
-                        Text('Erro ao carregar categorias: $error'),
-                  ),
+                  ],
                   const _SectionLabel('Data'),
                   _DateChips(
                     date: _date,
                     onSelected: (date) => setState(() => _date = date),
                     onPickOther: _pickDate,
                   ),
-                  if (_type == TransactionType.expense)
+                  if (_type != TransactionType.income)
                     SwitchListTile(
                       key: const Key('paidSwitch'),
                       contentPadding: EdgeInsets.zero,
-                      title: const Text('Já paguei'),
+                      title: Text(_isInvestment ? 'Efetivado' : 'Já paguei'),
                       subtitle: Text(_paidHint),
                       value: _paid,
                       onChanged: (value) => setState(() => _paidChoice = value),
@@ -445,21 +518,22 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                     SegmentedButton<_Mode>(
                       key: const Key('modeSelector'),
                       showSelectedIcon: false,
-                      segments: const [
-                        ButtonSegment(
+                      segments: [
+                        const ButtonSegment(
                           value: _Mode.single,
                           label: Text('Único'),
                         ),
-                        ButtonSegment(
+                        const ButtonSegment(
                           value: _Mode.fixed,
                           icon: Icon(Icons.event_repeat_rounded),
                           label: Text('Fixo'),
                         ),
-                        ButtonSegment(
-                          value: _Mode.installments,
-                          icon: Icon(Icons.credit_card_rounded),
-                          label: Text('Parcelado'),
-                        ),
+                        if (!_isInvestment)
+                          const ButtonSegment(
+                            value: _Mode.installments,
+                            icon: Icon(Icons.credit_card_rounded),
+                            label: Text('Parcelado'),
+                          ),
                       ],
                       selected: {_mode},
                       onSelectionChanged: (selection) =>
@@ -542,21 +616,23 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                         icon: Icons.event_repeat_rounded,
                       ),
                     ),
-                  const _SectionLabel('Forma de pagamento (opcional)'),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final method in PaymentMethod.values)
-                        ChoiceChip(
-                          label: Text(method.label),
-                          selected: _paymentMethod == method,
-                          onSelected: (selected) => setState(
-                            () => _paymentMethod = selected ? method : null,
+                  if (!_isInvestment) ...[
+                    const _SectionLabel('Forma de pagamento (opcional)'),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final method in PaymentMethod.values)
+                          ChoiceChip(
+                            label: Text(method.label),
+                            selected: _paymentMethod == method,
+                            onSelected: (selected) => setState(
+                              () => _paymentMethod = selected ? method : null,
+                            ),
                           ),
-                        ),
-                    ],
-                  ),
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: 20),
                   TextField(
                     controller: _description,

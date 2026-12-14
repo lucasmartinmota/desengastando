@@ -6,6 +6,8 @@ import 'package:desengastando/core/formatters/date_labels.dart';
 import 'package:desengastando/data/database/app_database.dart';
 import 'package:desengastando/features/categories/data/categories_providers.dart';
 import 'package:desengastando/features/categories/presentation/category_icons.dart';
+import 'package:desengastando/features/investments/domain/investment_flow.dart';
+import 'package:desengastando/features/investments/presentation/investment_picker.dart';
 import 'package:desengastando/features/recurrences/data/recurrences_providers.dart';
 import 'package:desengastando/features/recurrences/domain/recurrence_schedule.dart';
 import 'package:desengastando/features/recurrences/domain/recurrence_with_category.dart';
@@ -14,7 +16,7 @@ import 'package:desengastando/features/transactions/domain/transaction_type.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// Cria ou edita um lançamento fixo mensal (conta ou receita).
+/// Cria ou edita um lançamento fixo mensal (conta, receita ou aporte).
 class RecurrenceFormSheet extends ConsumerStatefulWidget {
   const RecurrenceFormSheet({
     this.initial,
@@ -50,6 +52,8 @@ class _RecurrenceFormSheetState extends ConsumerState<RecurrenceFormSheet> {
   late final TextEditingController _amount;
   late final TextEditingController _description;
   int? _categoryId;
+  int? _investmentId;
+  late InvestmentFlow _flow;
   late int _day;
   PaymentMethod? _paymentMethod;
   bool _includeCurrentMonth = true;
@@ -57,7 +61,12 @@ class _RecurrenceFormSheetState extends ConsumerState<RecurrenceFormSheet> {
 
   bool get _isEditing => widget.initial != null;
   int get _cents => CentsInputFormatter.parse(_amount.text);
-  bool get _canSave => _cents > 0 && _categoryId != null && !_saving;
+  bool get _isInvestment => _type == TransactionType.investment;
+  bool get _canSave =>
+      _cents > 0 &&
+      _categoryId != null &&
+      (!_isInvestment || _investmentId != null) &&
+      !_saving;
 
   @override
   void initState() {
@@ -70,6 +79,8 @@ class _RecurrenceFormSheetState extends ConsumerState<RecurrenceFormSheet> {
     )..addListener(() => setState(() {}));
     _description = TextEditingController(text: recurrence?.description ?? '');
     _categoryId = initial?.category.id;
+    _investmentId = recurrence?.investmentId;
+    _flow = recurrence?.investmentFlow ?? InvestmentFlow.deposit;
     _day = recurrence?.dayOfMonth ?? DateTime.now().day;
     _paymentMethod = recurrence?.paymentMethod;
   }
@@ -116,7 +127,9 @@ class _RecurrenceFormSheetState extends ConsumerState<RecurrenceFormSheet> {
           dayOfMonth: _day,
           includeCurrentMonth: _includeCurrentMonth,
           description: description,
-          paymentMethod: _paymentMethod,
+          paymentMethod: _isInvestment ? null : _paymentMethod,
+          investmentId: _isInvestment ? _investmentId : null,
+          investmentFlow: _isInvestment ? _flow : null,
         );
       } else {
         await dao.updateRecurrence(
@@ -126,6 +139,8 @@ class _RecurrenceFormSheetState extends ConsumerState<RecurrenceFormSheet> {
             dayOfMonth: _day,
             description: Value(description),
             paymentMethod: Value(_paymentMethod),
+            investmentId: Value(_isInvestment ? _investmentId : null),
+            investmentFlow: Value(_isInvestment ? _flow : null),
           ),
         );
       }
@@ -181,9 +196,7 @@ class _RecurrenceFormSheetState extends ConsumerState<RecurrenceFormSheet> {
     final theme = Theme.of(context);
     final amountStyle = AppTheme.money(theme.textTheme.headlineMedium).copyWith(
       fontWeight: FontWeight.w800,
-      color: _type == TransactionType.expense
-          ? context.finance.expense
-          : context.finance.income,
+      color: _type.colorOf(context),
     );
     final categories = ref.watch(activeCategoriesProvider(_type));
     final recurrence = widget.initial?.recurrence;
@@ -237,14 +250,23 @@ class _RecurrenceFormSheetState extends ConsumerState<RecurrenceFormSheet> {
                   const SizedBox(height: 16),
                   if (!_isEditing)
                     SegmentedButton<TransactionType>(
+                      showSelectedIcon: false,
                       segments: [
                         for (final type in TransactionType.values)
-                          ButtonSegment(value: type, label: Text(type.label)),
+                          ButtonSegment(
+                            value: type,
+                            label: Text(
+                              type.label,
+                              maxLines: 1,
+                              softWrap: false,
+                            ),
+                          ),
                       ],
                       selected: {_type},
                       onSelectionChanged: (selection) => setState(() {
                         _type = selection.first;
                         _categoryId = null;
+                        _investmentId = null;
                       }),
                     ),
                   const SizedBox(height: 8),
@@ -266,31 +288,43 @@ class _RecurrenceFormSheetState extends ConsumerState<RecurrenceFormSheet> {
                       border: InputBorder.none,
                     ),
                   ),
-                  const _SectionLabel('Categoria'),
-                  categories.when(
-                    data: (items) => Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (final category in _withInitial(items))
-                          ChoiceChip(
-                            showCheckmark: false,
-                            avatar: Icon(
-                              CategoryIcons.of(category.iconKey),
-                              color: Color(category.color),
-                              size: 18,
+                  if (_isInvestment)
+                    InvestmentPicker(
+                      selectedId: _investmentId,
+                      flow: _flow,
+                      onFlowChanged: (flow) => setState(() => _flow = flow),
+                      onSelected: (investment) => setState(() {
+                        _investmentId = investment.id;
+                        _categoryId = investment.categoryId;
+                      }),
+                    )
+                  else ...[
+                    const _SectionLabel('Categoria'),
+                    categories.when(
+                      data: (items) => Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final category in _withInitial(items))
+                            ChoiceChip(
+                              showCheckmark: false,
+                              avatar: Icon(
+                                CategoryIcons.of(category.iconKey),
+                                color: Color(category.color),
+                                size: 18,
+                              ),
+                              label: Text(category.name),
+                              selected: category.id == _categoryId,
+                              onSelected: (_) =>
+                                  setState(() => _categoryId = category.id),
                             ),
-                            label: Text(category.name),
-                            selected: category.id == _categoryId,
-                            onSelected: (_) =>
-                                setState(() => _categoryId = category.id),
-                          ),
-                      ],
+                        ],
+                      ),
+                      loading: () => const LinearProgressIndicator(),
+                      error: (error, _) =>
+                          Text('Erro ao carregar categorias: $error'),
                     ),
-                    loading: () => const LinearProgressIndicator(),
-                    error: (error, _) =>
-                        Text('Erro ao carregar categorias: $error'),
-                  ),
+                  ],
                   const _SectionLabel('Todo mês, no dia'),
                   DropdownButtonFormField<int>(
                     key: const Key('recurrenceDayField'),
@@ -330,21 +364,23 @@ class _RecurrenceFormSheetState extends ConsumerState<RecurrenceFormSheet> {
                                   '${DateLabels.day(widget.initial!.nextDate())}',
                       ),
                     ),
-                  const _SectionLabel('Forma de pagamento (opcional)'),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final method in PaymentMethod.values)
-                        ChoiceChip(
-                          label: Text(method.label),
-                          selected: _paymentMethod == method,
-                          onSelected: (selected) => setState(
-                            () => _paymentMethod = selected ? method : null,
+                  if (!_isInvestment) ...[
+                    const _SectionLabel('Forma de pagamento (opcional)'),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final method in PaymentMethod.values)
+                          ChoiceChip(
+                            label: Text(method.label),
+                            selected: _paymentMethod == method,
+                            onSelected: (selected) => setState(
+                              () => _paymentMethod = selected ? method : null,
+                            ),
                           ),
-                        ),
-                    ],
-                  ),
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: 20),
                   TextField(
                     controller: _description,

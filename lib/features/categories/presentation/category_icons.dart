@@ -51,6 +51,11 @@ abstract final class CategoryIcons {
     'attach_money': Icons.attach_money_rounded,
     'work': Icons.work_rounded,
     'trending_up': Icons.trending_up_rounded,
+    'show_chart': Icons.show_chart_rounded,
+    'shield': Icons.shield_rounded,
+    'flag': Icons.flag_rounded,
+    'rocket_launch': Icons.rocket_launch_rounded,
+    'diamond': Icons.diamond_rounded,
     'more_horiz': Icons.more_horiz_rounded,
   };
 

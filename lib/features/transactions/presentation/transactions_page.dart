@@ -107,7 +107,9 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
           }
           final groups = groupByDay(visible);
           return ListView.builder(
-            padding: const EdgeInsets.only(bottom: 96),
+            padding: EdgeInsets.only(
+              bottom: 96 + MediaQuery.paddingOf(context).bottom,
+            ),
             itemCount: groups.length,
             itemBuilder: (context, index) => _DaySection(
               group: groups[index],

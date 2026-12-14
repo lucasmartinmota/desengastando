@@ -21,6 +21,17 @@ final List<CategoriesCompanion> defaultCategories = [
     ('Investimentos', 'trending_up', 0xFF7B6CF6),
     ('Outros', 'more_horiz', 0xFF8D99AE),
   ]),
+  ...defaultInvestmentCategories,
+];
+
+/// Categorias de investimento: entram na primeira abertura e, para quem já
+/// usava o app, na migração para a v5.
+final List<CategoriesCompanion> defaultInvestmentCategories = [
+  ..._build(TransactionType.investment, const [
+    ('Reserva de emergência', 'shield', 0xFF0E8A7E),
+    ('Aposentadoria', 'trending_up', 0xFF7B6CF6),
+    ('Viagem', 'flight', 0xFF4C9BE8),
+  ]),
 ];
 
 Iterable<CategoriesCompanion> _build(

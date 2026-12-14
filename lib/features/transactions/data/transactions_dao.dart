@@ -1,6 +1,7 @@
 import 'package:desengastando/core/date/year_month.dart';
 import 'package:desengastando/data/database/app_database.dart';
 import 'package:desengastando/data/database/tables.dart';
+import 'package:desengastando/features/investments/domain/investment_flow.dart';
 import 'package:desengastando/features/transactions/domain/installments.dart';
 import 'package:desengastando/features/transactions/domain/paid_status.dart';
 import 'package:desengastando/features/transactions/domain/transaction_models.dart';
@@ -9,7 +10,9 @@ import 'package:drift/drift.dart';
 
 part 'transactions_dao.g.dart';
 
-@DriftAccessor(tables: [Transactions, Categories, InstallmentPlans])
+@DriftAccessor(
+  tables: [Transactions, Categories, InstallmentPlans, Investments],
+)
 class TransactionsDao extends DatabaseAccessor<AppDatabase>
     with _$TransactionsDaoMixin {
   TransactionsDao(super.attachedDatabase);
@@ -18,7 +21,7 @@ class TransactionsDao extends DatabaseAccessor<AppDatabase>
       transactions.date.isBiggerOrEqualValue(month.start) &
       transactions.date.isSmallerThanValue(month.end);
 
-  /// Transações com categoria e total de parcelas, filtradas por [where].
+  /// Transações com categoria, total de parcelas e investimento, filtradas por [where].
   JoinedSelectStatement<HasResultSet, dynamic> _withCategory(
     Expression<bool> where, {
     required OrderingMode order,
@@ -31,6 +34,10 @@ class TransactionsDao extends DatabaseAccessor<AppDatabase>
           leftOuterJoin(
             installmentPlans,
             installmentPlans.id.equalsExp(transactions.installmentPlanId),
+          ),
+          leftOuterJoin(
+            investments,
+            investments.id.equalsExp(transactions.investmentId),
           ),
         ])
         ..where(where)
@@ -45,6 +52,7 @@ class TransactionsDao extends DatabaseAccessor<AppDatabase>
         transaction: row.readTable(transactions),
         category: row.readTable(categories),
         installmentCount: row.readTableOrNull(installmentPlans)?.count,
+        investmentName: row.readTableOrNull(investments)?.name,
       ),
   ];
 
@@ -96,6 +104,7 @@ class TransactionsDao extends DatabaseAccessor<AppDatabase>
             transactions.date,
             transactions.amountCents,
             transactions.paidAt,
+            transactions.investmentFlow,
           ])
           ..where(_inMonth(month));
 
@@ -105,8 +114,13 @@ class TransactionsDao extends DatabaseAccessor<AppDatabase>
       var received = 0;
       var expense = 0;
       var paid = 0;
+      var deposit = 0;
+      var effectiveDeposit = 0;
+      var withdrawal = 0;
+      var effectiveWithdrawal = 0;
       for (final row in rows) {
         final cents = row.read(transactions.amountCents)!;
+        final effective = row.read(transactions.paidAt) != null;
         switch (row.readWithConverter(categories.type)) {
           case TransactionType.income:
             income += cents;
@@ -115,7 +129,16 @@ class TransactionsDao extends DatabaseAccessor<AppDatabase>
             }
           case TransactionType.expense:
             expense += cents;
-            if (row.read(transactions.paidAt) != null) paid += cents;
+            if (effective) paid += cents;
+          case TransactionType.investment:
+            if (row.readWithConverter(transactions.investmentFlow) ==
+                InvestmentFlow.withdrawal) {
+              withdrawal += cents;
+              if (effective) effectiveWithdrawal += cents;
+            } else {
+              deposit += cents;
+              if (effective) effectiveDeposit += cents;
+            }
           case null:
             break;
         }
@@ -125,6 +148,10 @@ class TransactionsDao extends DatabaseAccessor<AppDatabase>
         expenseCents: expense,
         receivedIncomeCents: received,
         paidExpenseCents: paid,
+        depositCents: deposit,
+        withdrawalCents: withdrawal,
+        effectiveDepositCents: effectiveDeposit,
+        effectiveWithdrawalCents: effectiveWithdrawal,
       );
     });
   }

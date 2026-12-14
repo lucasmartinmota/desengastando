@@ -43,7 +43,14 @@ class ReportData {
 
   late final int incomeCents = _total(TransactionType.income);
   late final int expenseCents = _total(TransactionType.expense);
-  int get balanceCents => incomeCents - expenseCents;
+
+  /// Aportes menos resgates.
+  late final int investedCents = -transactions
+      .where((t) => t.isInvestment)
+      .fold(0, (sum, t) => sum + t.signedCents);
+  bool get hasInvestments => transactions.any((t) => t.isInvestment);
+
+  int get balanceCents => incomeCents - expenseCents - investedCents;
 
   /// Lançamentos com data depois da geração (fixos e parcelas previstos).
   late final int scheduledCount = transactions

@@ -43,6 +43,7 @@ abstract final class ReportPdf {
   static const _primary = PdfColor.fromInt(0xFF0F766E);
   static const _expense = PdfColor.fromInt(0xFFD64541);
   static const _income = PdfColor.fromInt(0xFF0E8A7E);
+  static const _investment = PdfColor.fromInt(0xFF5B4FD6);
   static const _ink = PdfColor.fromInt(0xFF1A2421);
   static const _muted = PdfColor.fromInt(0xFF5F6B67);
   static const _line = PdfColor.fromInt(0xFFDDE4E2);
@@ -191,6 +192,14 @@ abstract final class ReportPdf {
         pw.SizedBox(width: 8),
         card('Despesas', CurrencyFormatter.format(data.expenseCents), _expense),
         pw.SizedBox(width: 8),
+        if (data.hasInvestments) ...[
+          card(
+            'Investimentos',
+            CurrencyFormatter.format(data.investedCents),
+            _investment,
+          ),
+          pw.SizedBox(width: 8),
+        ],
         card(
           'Saldo',
           CurrencyFormatter.formatSigned(balance),
@@ -332,9 +341,11 @@ abstract final class ReportPdf {
                 style: style(
                   size: 8.5,
                   font: fonts.bold,
-                  color: t.category.type == TransactionType.expense
-                      ? _expense
-                      : _income,
+                  color: switch (t.category.type) {
+                    TransactionType.expense => _expense,
+                    TransactionType.income => _income,
+                    TransactionType.investment => _investment,
+                  },
                 ),
               ),
             ),
@@ -349,8 +360,8 @@ abstract final class ReportPdf {
     pw.TextStyle cell,
     pw.TextStyle note,
   ) {
-    final description = t.transaction.description;
     final details = [
+      if (t.investmentFlow case final flow?) flow.pastLabel,
       if (t.installmentLabel case final label?) 'Parcela $label',
       if (t.isScheduled(today: data.generatedAt)) 'Previsto',
     ];
@@ -358,9 +369,7 @@ abstract final class ReportPdf {
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
         pw.Text(
-          description == null || description.isEmpty
-              ? t.category.name
-              : description,
+          t.title,
           style: cell,
           maxLines: 2,
         ),

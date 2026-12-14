@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Só para buscar as taxas (CDI, Selic, IPCA, TR) dos investimentos. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="Desengastando"
         android:name="${applicationName}"
