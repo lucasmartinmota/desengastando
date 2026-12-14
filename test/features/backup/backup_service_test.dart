@@ -34,6 +34,7 @@ void main() {
         categoryId: expense['Mercado']!.id,
         description: const Value('Feira; "grande"'),
         paymentMethod: const Value(PaymentMethod.pix),
+        paidAt: Value(DateTime(2026, 11, 4)),
       ),
     );
     await db.budgetsDao.setBudget(
@@ -79,6 +80,7 @@ void main() {
     final manual = transactions.firstWhere((t) => t.recurrenceId == null);
     expect(manual.date, DateTime(2026, 11, 3));
     expect(manual.paymentMethod, PaymentMethod.pix);
+    expect(manual.paidAt, DateTime(2026, 11, 4));
     final recurrence = (await other.select(other.recurrences).get()).single;
     expect(recurrence.description, 'Streaming');
     expect(
@@ -114,6 +116,32 @@ void main() {
     await service.restore(contents);
   });
 
+  test('formato 3: despesas até hoje ficam pagas, futuras não', () async {
+    await seed();
+    final data = jsonDecode(await service.exportJson()) as Map<String, dynamic>
+      ..['format'] = 3;
+    for (final t in data['transactions'] as List) {
+      (t as Map<String, dynamic>).remove('paidAt');
+    }
+    // "Hoje" é 10/12/2026: as parcelas de 10/11 e 10/12 e o fixo de 08/12
+    // já venceram; a parcela de 10/01 e o fixo de 08/01 ainda não.
+    final contents = service.parse(
+      jsonEncode(data),
+      now: DateTime(2026, 12, 10, 15),
+    );
+    final byDate = {
+      for (final t in contents.transactions)
+        if (t.installmentPlanId != null || t.recurrenceId != null)
+          (t.date, t.recurrenceId != null): t.paidAt,
+    };
+    expect(byDate[(DateTime(2026, 11, 10), false)], DateTime(2026, 11, 10));
+    expect(byDate[(DateTime(2026, 12, 10), false)], DateTime(2026, 12, 10));
+    expect(byDate[(DateTime(2027, 1, 10), false)], isNull);
+    expect(byDate[(DateTime(2026, 12, 8), true)], DateTime(2026, 12, 8));
+    expect(byDate[(DateTime(2027, 1, 8), true)], isNull);
+    await service.restore(contents);
+  });
+
   test('recusa arquivos que não são backup', () {
     expect(
       () => service.parse('não é json'),
@@ -128,7 +156,7 @@ void main() {
       throwsA(isA<BackupFormatException>()),
     );
     expect(
-      () => service.parse(jsonEncode({'app': 'desengastando', 'format': 3})),
+      () => service.parse(jsonEncode({'app': 'desengastando', 'format': 4})),
       throwsA(isA<BackupFormatException>()),
     );
   });
@@ -157,11 +185,11 @@ void main() {
     expect(csv.startsWith('\uFEFF'), isTrue);
     expect(
       lines.first,
-      'Data;Tipo;Categoria;Descrição;Forma de pagamento;Valor',
+      'Data;Tipo;Categoria;Descrição;Forma de pagamento;Valor;Pago',
     );
     expect(
       lines[1],
-      '03/11/2026;Despesa;Mercado;"Feira; ""grande""";Pix;-1234,56',
+      '03/11/2026;Despesa;Mercado;"Feira; ""grande""";Pix;-1234,56;Sim',
     );
   });
 }

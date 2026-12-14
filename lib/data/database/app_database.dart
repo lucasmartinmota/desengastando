@@ -4,6 +4,7 @@ import 'package:desengastando/features/budgets/data/budgets_dao.dart';
 import 'package:desengastando/features/categories/data/categories_dao.dart';
 import 'package:desengastando/features/recurrences/data/recurrences_dao.dart';
 import 'package:desengastando/features/transactions/data/transactions_dao.dart';
+import 'package:desengastando/features/transactions/domain/paid_status.dart';
 import 'package:desengastando/features/transactions/domain/payment_method.dart';
 import 'package:desengastando/features/transactions/domain/transaction_type.dart';
 import 'package:drift/drift.dart';
@@ -35,8 +36,9 @@ class AppDatabase extends _$AppDatabase {
   /// `transactions.recurrence_id`).
   /// v3: compras parceladas (tabela `installment_plans`,
   /// `transactions.installment_plan_id` e `installment_number`).
+  /// v4: despesas pagas ou não (`transactions.paid_at`).
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -53,6 +55,20 @@ class AppDatabase extends _$AppDatabase {
         await m.createTable(installmentPlans);
         await m.addColumn(transactions, transactions.installmentPlanId);
         await m.addColumn(transactions, transactions.installmentNumber);
+      }
+      if (from < 4) {
+        await m.addColumn(transactions, transactions.paidAt);
+        // Até a v3 toda despesa já abatia do saldo: as de hoje para trás
+        // ficam pagas (na própria data) e só as futuras, não pagas.
+        final expenseIds = selectOnly(categories)
+          ..addColumns([categories.id])
+          ..where(categories.type.equalsValue(TransactionType.expense));
+        await (update(transactions)..where(
+              (t) =>
+                  t.categoryId.isInQuery(expenseIds) &
+                  t.date.isSmallerThanValue(PaidStatus.endOfToday()),
+            ))
+            .write(TransactionsCompanion.custom(paidAt: transactions.date));
       }
     },
     beforeOpen: (details) async {

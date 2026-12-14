@@ -14,7 +14,7 @@ void main() {
   // O app sempre migra até a versão atual; versões antigas são o ponto de
   // partida (o celular pode estar em qualquer uma delas).
   group('schema após migrar bate com o esperado', () {
-    for (final (from, to) in [(1, 3), (2, 3)]) {
+    for (final (from, to) in [(1, 4), (2, 4), (3, 4)]) {
       test('v$from → v$to', () async {
         final connection = await verifier.startAt(from);
         final db = AppDatabase(connection);
@@ -24,7 +24,7 @@ void main() {
     }
   });
 
-  test('v1 → v3 preserva os lançamentos', () async {
+  test('v1 → v4 preserva os lançamentos', () async {
     final schema = await verifier.schemaAt(1);
     schema.rawDatabase
       ..execute(
@@ -38,7 +38,7 @@ void main() {
 
     final db = AppDatabase(schema.newConnection());
     addTearDown(db.close);
-    await verifier.migrateAndValidate(db, 3);
+    await verifier.migrateAndValidate(db, 4);
 
     final transaction = (await db.select(db.transactions).get()).single;
     expect(transaction.id, 7);
@@ -47,7 +47,7 @@ void main() {
     expect(transaction.installmentPlanId, isNull);
   });
 
-  test('v2 → v3 preserva fixos e seus lançamentos (o celular hoje)', () async {
+  test('v2 → v4 preserva fixos e seus lançamentos', () async {
     final schema = await verifier.schemaAt(2);
     schema.rawDatabase
       ..execute(
@@ -67,7 +67,7 @@ void main() {
 
     final db = AppDatabase(schema.newConnection());
     addTearDown(db.close);
-    await verifier.migrateAndValidate(db, 3);
+    await verifier.migrateAndValidate(db, 4);
 
     final recurrence = (await db.select(db.recurrences).get()).single;
     expect(recurrence.dayOfMonth, 5);
@@ -75,5 +75,47 @@ void main() {
     final transaction = (await db.select(db.transactions).get()).single;
     expect(transaction.recurrenceId, 3);
     expect(transaction.installmentNumber, isNull);
+  });
+
+  test('v3 → v4: despesas até hoje ficam pagas, futuras e receitas não '
+      '(o celular hoje)', () async {
+    // 02/11/2026 e 01/01/2100, em segundos (formato do Drift).
+    const past = 1793588400;
+    const future = 4102444800;
+    final schema = await verifier.schemaAt(3);
+    schema.rawDatabase
+      ..execute(
+        'INSERT INTO categories (id, name, icon_key, color, type, archived, '
+        "sort_order) VALUES (1, 'Salário', 'payments', 0, 'income', 0, 0), "
+        "(2, 'Moradia', 'home', 0, 'expense', 0, 0)",
+      )
+      ..execute(
+        'INSERT INTO installment_plans (id, count, total_cents, created_at) '
+        'VALUES (4, 2, 20000, $past)',
+      )
+      ..execute(
+        'INSERT INTO transactions (id, amount_cents, date, category_id, '
+        'created_at, installment_plan_id, installment_number) VALUES '
+        '(1, 350000, $past, 1, $past, NULL, NULL), '
+        '(2, 150000, $past, 2, $past, NULL, NULL), '
+        '(3, 10000, $past, 2, $past, 4, 1), '
+        '(4, 10000, $future, 2, $past, 4, 2)',
+      );
+
+    final db = AppDatabase(schema.newConnection());
+    addTearDown(db.close);
+    await verifier.migrateAndValidate(db, 4);
+
+    final byId = {
+      for (final t in await db.select(db.transactions).get()) t.id: t,
+    };
+    final pastDate = DateTime.fromMillisecondsSinceEpoch(past * 1000);
+    expect(byId.length, 4);
+    expect(byId[1]!.paidAt, isNull, reason: 'receita não é marcada');
+    expect(byId[2]!.paidAt, pastDate, reason: 'despesa passada: paga');
+    expect(byId[3]!.paidAt, pastDate, reason: 'parcela passada: paga');
+    expect(byId[4]!.paidAt, isNull, reason: 'parcela futura: não paga');
+    expect(byId[4]!.installmentNumber, 2);
+    expect(byId[2]!.amountCents, 150000);
   });
 }

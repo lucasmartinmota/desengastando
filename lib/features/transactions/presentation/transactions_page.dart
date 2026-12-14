@@ -9,6 +9,7 @@ import 'package:desengastando/features/transactions/data/transactions_providers.
 import 'package:desengastando/features/transactions/domain/day_group.dart';
 import 'package:desengastando/features/transactions/domain/transaction_models.dart';
 import 'package:desengastando/features/transactions/presentation/delete_with_undo.dart';
+import 'package:desengastando/features/transactions/presentation/toggle_paid_with_undo.dart';
 import 'package:desengastando/features/transactions/presentation/transaction_form_sheet.dart';
 import 'package:desengastando/features/transactions/presentation/transaction_tile.dart';
 import 'package:flutter/material.dart';
@@ -39,6 +40,16 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
       },
     );
   }
+
+  Future<void> _togglePaid(
+    TransactionWithCategory item, {
+    required bool paid,
+  }) => togglePaidWithUndo(
+    messenger: ScaffoldMessenger.of(context),
+    dao: ref.read(transactionsDaoProvider),
+    transaction: item.transaction,
+    paid: paid,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -101,6 +112,7 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
             itemBuilder: (context, index) => _DaySection(
               group: groups[index],
               onDismissed: _delete,
+              onTogglePaid: _togglePaid,
             ),
           );
         },
@@ -110,10 +122,16 @@ class _TransactionsPageState extends ConsumerState<TransactionsPage> {
 }
 
 class _DaySection extends StatelessWidget {
-  const _DaySection({required this.group, required this.onDismissed});
+  const _DaySection({
+    required this.group,
+    required this.onDismissed,
+    required this.onTogglePaid,
+  });
 
   final DayGroup group;
   final ValueChanged<TransactionWithCategory> onDismissed;
+  final void Function(TransactionWithCategory item, {required bool paid})
+  onTogglePaid;
 
   @override
   Widget build(BuildContext context) {
@@ -130,8 +148,17 @@ class _DaySection extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
           child: Row(
             children: [
-              Text(DateLabels.day(group.day), style: headerStyle),
-              const Spacer(),
+              // Flexível: com ano ("14 de jan. de 2027") e fonte grande, o
+              // rótulo pode não caber ao lado do total.
+              Expanded(
+                child: Text(
+                  DateLabels.day(group.day),
+                  style: headerStyle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 8),
               Text(
                 CurrencyFormatter.formatSigned(group.balanceCents),
                 style: AppTheme.money(headerStyle),
@@ -156,6 +183,7 @@ class _DaySection extends StatelessWidget {
             child: TransactionTile(
               item: item,
               onTap: () => TransactionFormSheet.show(context, initial: item),
+              onTogglePaid: (paid) => onTogglePaid(item, paid: paid),
             ),
           ),
       ],

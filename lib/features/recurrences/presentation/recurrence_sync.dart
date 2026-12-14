@@ -1,11 +1,13 @@
 import 'dart:async';
 
 import 'package:desengastando/features/recurrences/data/recurrences_providers.dart';
+import 'package:desengastando/features/transactions/data/transactions_providers.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Gera os lançamentos fixos que venceram: ao abrir o app e sempre que ele
-/// volta para a frente (ex.: aberto em segundo plano desde ontem).
+/// volta para a frente (ex.: aberto em segundo plano desde ontem). Na volta,
+/// também recalcula o que depende do dia de hoje (vencidas, saldo atual).
 class RecurrenceSync extends ConsumerStatefulWidget {
   const RecurrenceSync({required this.child, super.key});
 
@@ -21,7 +23,14 @@ class _RecurrenceSyncState extends ConsumerState<RecurrenceSync> {
   @override
   void initState() {
     super.initState();
-    _lifecycle = AppLifecycleListener(onResume: _generate);
+    _lifecycle = AppLifecycleListener(onResume: _onResume);
+    _generate();
+  }
+
+  void _onResume() {
+    ref
+      ..invalidate(overdueTransactionsProvider)
+      ..invalidate(monthSummaryProvider);
     _generate();
   }
 

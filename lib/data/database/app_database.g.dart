@@ -1490,6 +1490,15 @@ class $TransactionsTable extends Transactions
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _paidAtMeta = const VerificationMeta('paidAt');
+  @override
+  late final GeneratedColumn<DateTime> paidAt = GeneratedColumn<DateTime>(
+    'paid_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -1502,6 +1511,7 @@ class $TransactionsTable extends Transactions
     recurrenceId,
     installmentPlanId,
     installmentNumber,
+    paidAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -1587,6 +1597,12 @@ class $TransactionsTable extends Transactions
         ),
       );
     }
+    if (data.containsKey('paid_at')) {
+      context.handle(
+        _paidAtMeta,
+        paidAt.isAcceptableOrUnknown(data['paid_at']!, _paidAtMeta),
+      );
+    }
     return context;
   }
 
@@ -1638,6 +1654,10 @@ class $TransactionsTable extends Transactions
         DriftSqlType.int,
         data['${effectivePrefix}installment_number'],
       ),
+      paidAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}paid_at'],
+      ),
     );
   }
 
@@ -1678,6 +1698,11 @@ class Transaction extends DataClass implements Insertable<Transaction> {
 
   /// Número desta parcela (1 = primeira), quando parcelada.
   final int? installmentNumber;
+
+  /// Quando a despesa foi paga; nula = ainda não paga. Despesa não paga
+  /// não abate do saldo atual e, passada a data, fica vencida. Receitas
+  /// não usam: contam pela data.
+  final DateTime? paidAt;
   const Transaction({
     required this.id,
     required this.amountCents,
@@ -1689,6 +1714,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     this.recurrenceId,
     this.installmentPlanId,
     this.installmentNumber,
+    this.paidAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -1715,6 +1741,9 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     if (!nullToAbsent || installmentNumber != null) {
       map['installment_number'] = Variable<int>(installmentNumber);
     }
+    if (!nullToAbsent || paidAt != null) {
+      map['paid_at'] = Variable<DateTime>(paidAt);
+    }
     return map;
   }
 
@@ -1740,6 +1769,9 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       installmentNumber: installmentNumber == null && nullToAbsent
           ? const Value.absent()
           : Value(installmentNumber),
+      paidAt: paidAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(paidAt),
     );
   }
 
@@ -1761,6 +1793,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       recurrenceId: serializer.fromJson<int?>(json['recurrenceId']),
       installmentPlanId: serializer.fromJson<int?>(json['installmentPlanId']),
       installmentNumber: serializer.fromJson<int?>(json['installmentNumber']),
+      paidAt: serializer.fromJson<DateTime?>(json['paidAt']),
     );
   }
   @override
@@ -1779,6 +1812,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       'recurrenceId': serializer.toJson<int?>(recurrenceId),
       'installmentPlanId': serializer.toJson<int?>(installmentPlanId),
       'installmentNumber': serializer.toJson<int?>(installmentNumber),
+      'paidAt': serializer.toJson<DateTime?>(paidAt),
     };
   }
 
@@ -1793,6 +1827,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     Value<int?> recurrenceId = const Value.absent(),
     Value<int?> installmentPlanId = const Value.absent(),
     Value<int?> installmentNumber = const Value.absent(),
+    Value<DateTime?> paidAt = const Value.absent(),
   }) => Transaction(
     id: id ?? this.id,
     amountCents: amountCents ?? this.amountCents,
@@ -1810,6 +1845,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     installmentNumber: installmentNumber.present
         ? installmentNumber.value
         : this.installmentNumber,
+    paidAt: paidAt.present ? paidAt.value : this.paidAt,
   );
   Transaction copyWithCompanion(TransactionsCompanion data) {
     return Transaction(
@@ -1837,6 +1873,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
       installmentNumber: data.installmentNumber.present
           ? data.installmentNumber.value
           : this.installmentNumber,
+      paidAt: data.paidAt.present ? data.paidAt.value : this.paidAt,
     );
   }
 
@@ -1852,7 +1889,8 @@ class Transaction extends DataClass implements Insertable<Transaction> {
           ..write('createdAt: $createdAt, ')
           ..write('recurrenceId: $recurrenceId, ')
           ..write('installmentPlanId: $installmentPlanId, ')
-          ..write('installmentNumber: $installmentNumber')
+          ..write('installmentNumber: $installmentNumber, ')
+          ..write('paidAt: $paidAt')
           ..write(')'))
         .toString();
   }
@@ -1869,6 +1907,7 @@ class Transaction extends DataClass implements Insertable<Transaction> {
     recurrenceId,
     installmentPlanId,
     installmentNumber,
+    paidAt,
   );
   @override
   bool operator ==(Object other) =>
@@ -1883,7 +1922,8 @@ class Transaction extends DataClass implements Insertable<Transaction> {
           other.createdAt == this.createdAt &&
           other.recurrenceId == this.recurrenceId &&
           other.installmentPlanId == this.installmentPlanId &&
-          other.installmentNumber == this.installmentNumber);
+          other.installmentNumber == this.installmentNumber &&
+          other.paidAt == this.paidAt);
 }
 
 class TransactionsCompanion extends UpdateCompanion<Transaction> {
@@ -1897,6 +1937,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
   final Value<int?> recurrenceId;
   final Value<int?> installmentPlanId;
   final Value<int?> installmentNumber;
+  final Value<DateTime?> paidAt;
   const TransactionsCompanion({
     this.id = const Value.absent(),
     this.amountCents = const Value.absent(),
@@ -1908,6 +1949,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     this.recurrenceId = const Value.absent(),
     this.installmentPlanId = const Value.absent(),
     this.installmentNumber = const Value.absent(),
+    this.paidAt = const Value.absent(),
   });
   TransactionsCompanion.insert({
     this.id = const Value.absent(),
@@ -1920,6 +1962,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     this.recurrenceId = const Value.absent(),
     this.installmentPlanId = const Value.absent(),
     this.installmentNumber = const Value.absent(),
+    this.paidAt = const Value.absent(),
   }) : amountCents = Value(amountCents),
        date = Value(date),
        categoryId = Value(categoryId);
@@ -1934,6 +1977,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     Expression<int>? recurrenceId,
     Expression<int>? installmentPlanId,
     Expression<int>? installmentNumber,
+    Expression<DateTime>? paidAt,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -1946,6 +1990,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
       if (recurrenceId != null) 'recurrence_id': recurrenceId,
       if (installmentPlanId != null) 'installment_plan_id': installmentPlanId,
       if (installmentNumber != null) 'installment_number': installmentNumber,
+      if (paidAt != null) 'paid_at': paidAt,
     });
   }
 
@@ -1960,6 +2005,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     Value<int?>? recurrenceId,
     Value<int?>? installmentPlanId,
     Value<int?>? installmentNumber,
+    Value<DateTime?>? paidAt,
   }) {
     return TransactionsCompanion(
       id: id ?? this.id,
@@ -1972,6 +2018,7 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
       recurrenceId: recurrenceId ?? this.recurrenceId,
       installmentPlanId: installmentPlanId ?? this.installmentPlanId,
       installmentNumber: installmentNumber ?? this.installmentNumber,
+      paidAt: paidAt ?? this.paidAt,
     );
   }
 
@@ -2010,6 +2057,9 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
     if (installmentNumber.present) {
       map['installment_number'] = Variable<int>(installmentNumber.value);
     }
+    if (paidAt.present) {
+      map['paid_at'] = Variable<DateTime>(paidAt.value);
+    }
     return map;
   }
 
@@ -2025,7 +2075,8 @@ class TransactionsCompanion extends UpdateCompanion<Transaction> {
           ..write('createdAt: $createdAt, ')
           ..write('recurrenceId: $recurrenceId, ')
           ..write('installmentPlanId: $installmentPlanId, ')
-          ..write('installmentNumber: $installmentNumber')
+          ..write('installmentNumber: $installmentNumber, ')
+          ..write('paidAt: $paidAt')
           ..write(')'))
         .toString();
   }
@@ -3614,6 +3665,7 @@ typedef $$TransactionsTableCreateCompanionBuilder =
       Value<int?> recurrenceId,
       Value<int?> installmentPlanId,
       Value<int?> installmentNumber,
+      Value<DateTime?> paidAt,
     });
 typedef $$TransactionsTableUpdateCompanionBuilder =
     TransactionsCompanion Function({
@@ -3627,6 +3679,7 @@ typedef $$TransactionsTableUpdateCompanionBuilder =
       Value<int?> recurrenceId,
       Value<int?> installmentPlanId,
       Value<int?> installmentNumber,
+      Value<DateTime?> paidAt,
     });
 
 final class $$TransactionsTableReferences
@@ -3729,6 +3782,11 @@ class $$TransactionsTableFilterComposer
 
   ColumnFilters<int> get installmentNumber => $composableBuilder(
     column: $table.installmentNumber,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get paidAt => $composableBuilder(
+    column: $table.paidAt,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -3846,6 +3904,11 @@ class $$TransactionsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<DateTime> get paidAt => $composableBuilder(
+    column: $table.paidAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$CategoriesTableOrderingComposer get categoryId {
     final $$CategoriesTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -3954,6 +4017,9 @@ class $$TransactionsTableAnnotationComposer
     column: $table.installmentNumber,
     builder: (column) => column,
   );
+
+  GeneratedColumn<DateTime> get paidAt =>
+      $composableBuilder(column: $table.paidAt, builder: (column) => column);
 
   $$CategoriesTableAnnotationComposer get categoryId {
     final $$CategoriesTableAnnotationComposer composer = $composerBuilder(
@@ -4067,6 +4133,7 @@ class $$TransactionsTableTableManager
                 Value<int?> recurrenceId = const Value.absent(),
                 Value<int?> installmentPlanId = const Value.absent(),
                 Value<int?> installmentNumber = const Value.absent(),
+                Value<DateTime?> paidAt = const Value.absent(),
               }) => TransactionsCompanion(
                 id: id,
                 amountCents: amountCents,
@@ -4078,6 +4145,7 @@ class $$TransactionsTableTableManager
                 recurrenceId: recurrenceId,
                 installmentPlanId: installmentPlanId,
                 installmentNumber: installmentNumber,
+                paidAt: paidAt,
               ),
           createCompanionCallback:
               ({
@@ -4091,6 +4159,7 @@ class $$TransactionsTableTableManager
                 Value<int?> recurrenceId = const Value.absent(),
                 Value<int?> installmentPlanId = const Value.absent(),
                 Value<int?> installmentNumber = const Value.absent(),
+                Value<DateTime?> paidAt = const Value.absent(),
               }) => TransactionsCompanion.insert(
                 id: id,
                 amountCents: amountCents,
@@ -4102,6 +4171,7 @@ class $$TransactionsTableTableManager
                 recurrenceId: recurrenceId,
                 installmentPlanId: installmentPlanId,
                 installmentNumber: installmentNumber,
+                paidAt: paidAt,
               ),
           withReferenceMapper: (p0) => p0
               .map(

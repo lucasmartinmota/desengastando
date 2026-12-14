@@ -67,11 +67,29 @@ certinho, os centavos que sobram vão para a primeira parcela.
 Para excluir, toque numa parcela e escolha **Só esta** ou **Esta e as próximas**.
 A segunda opção é útil, por exemplo, quando você quita a compra antes do fim.
 
+### Contas a pagar
+
+A data de uma despesa é o **vencimento**. Cada despesa tem um check ao lado do
+valor: toque nele quando pagar a conta (e em **Desfazer** se tocou sem querer).
+
+- Gasto lançado com a data de hoje ou de antes já entra **pago**. No formulário,
+  o botão **Já paguei** deixa trocar isso.
+- Fixos e parcelas dos próximos meses entram **não pagos**.
+- Despesa não paga cuja data já passou fica **vencida**: aparece em vermelho na
+  lista ("Vencida há 3 dias") e no topo do Resumo, em **Contas vencidas**, mesmo
+  que seja de um mês anterior. Dá para marcar como paga direto dali.
+
+Receitas não precisam ser marcadas: entram no saldo quando chega a data delas.
+
 ### Resumo do mês
 
 A aba **Resumo** mostra:
 
-- o saldo do mês;
+- o **saldo atual**: receitas que já chegaram menos as despesas já pagas;
+- quanto **falta pagar** no mês;
+- **receitas**, **despesas** e o **previsto**, que é quanto sobra no fim do mês
+  depois de pagar tudo;
+- as contas vencidas, se houver;
 - a comparação com o mês anterior;
 - quanto foi para cada categoria;
 - a evolução dos últimos 6 meses.

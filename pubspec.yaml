@@ -1,7 +1,7 @@
 name: desengastando
 description: "Desengastando — controle de gastos pessoal, simples e offline."
 publish_to: 'none'
-version: 0.2.0+2
+version: 0.3.0+3
 
 environment:
   sdk: ^3.12.2

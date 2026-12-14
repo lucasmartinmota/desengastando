@@ -58,4 +58,28 @@ void main() {
     expect(await transactions(), isEmpty);
     expect(await db.transactionsDao.getInstallmentPlan(planId), isNull);
   });
+
+  test('só a 1ª parcela herda o "já paguei"', () async {
+    await db.transactionsDao.addInstallments(
+      TransactionsCompanion.insert(
+        amountCents: 0,
+        date: DateTime(2026, 11, 20),
+        categoryId: compras,
+        paidAt: Value(DateTime(2026, 11, 20)),
+      ),
+      count: 3,
+      totalCents: 30000,
+    );
+    final list = await transactions();
+    expect(list.map((t) => t.paidAt), [DateTime(2026, 11, 20), null, null]);
+  });
+
+  test('setPaid marca e desmarca', () async {
+    await fridge();
+    final id = (await transactions()).first.id;
+    await db.transactionsDao.setPaid(id, DateTime(2026, 11, 21));
+    expect((await transactions()).first.paidAt, DateTime(2026, 11, 21));
+    await db.transactionsDao.setPaid(id, null);
+    expect((await transactions()).first.paidAt, isNull);
+  });
 }

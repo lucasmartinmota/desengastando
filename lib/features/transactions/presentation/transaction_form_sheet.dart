@@ -13,6 +13,7 @@ import 'package:desengastando/features/categories/presentation/category_icons.da
 import 'package:desengastando/features/recurrences/data/recurrences_providers.dart';
 import 'package:desengastando/features/transactions/data/transactions_providers.dart';
 import 'package:desengastando/features/transactions/domain/installments.dart';
+import 'package:desengastando/features/transactions/domain/paid_status.dart';
 import 'package:desengastando/features/transactions/domain/payment_method.dart';
 import 'package:desengastando/features/transactions/domain/transaction_models.dart';
 import 'package:desengastando/features/transactions/domain/transaction_type.dart';
@@ -60,11 +61,16 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
   _Mode _mode = _Mode.single;
   int _installmentCount = 2;
 
+  /// "Já paguei" escolhido à mão; nulo = segue a data (hoje ou antes:
+  /// paga; futura: não paga).
+  bool? _paidChoice;
+
   /// No parcelado: o valor digitado é o total (true) ou o de cada parcela.
   bool _amountIsTotal = true;
   bool _saving = false;
 
   bool get _isEditing => widget.initial != null;
+  bool get _paid => _paidChoice ?? PaidStatus.paidByDefault(_date);
   int get _cents => CentsInputFormatter.parse(_amount.text);
   bool get _canSave => _cents > 0 && _categoryId != null && !_saving;
 
@@ -82,6 +88,14 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
     _categoryId = initial?.category.id;
     _date = (initial?.transaction.date ?? DateTime.now()).dateOnly;
     _paymentMethod = initial?.transaction.paymentMethod;
+    if (initial != null) _paidChoice = initial.isPaid;
+  }
+
+  /// Data de pagamento a gravar: receitas não usam; ao editar uma despesa
+  /// que já estava paga, mantém a data original.
+  DateTime? get _paidAt {
+    if (_type != TransactionType.expense || !_paid) return null;
+    return widget.initial?.transaction.paidAt ?? PaidStatus.paidAtFor(_date);
   }
 
   @override
@@ -129,6 +143,7 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
           categoryId: categoryId,
           description: description,
           paymentMethod: Value(_paymentMethod),
+          paidAt: Value(_paidAt),
         );
         switch (_mode) {
           case _Mode.single:
@@ -150,6 +165,7 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
             categoryId: categoryId,
             description: description,
             paymentMethod: Value(_paymentMethod),
+            paidAt: Value(_paidAt),
           ),
         );
       }
@@ -179,6 +195,17 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
         const SnackBar(content: Text('Não foi possível salvar o lançamento')),
       );
     }
+  }
+
+  String get _paidHint {
+    if (_paid) {
+      return _mode == _Mode.installments && !_isEditing
+          ? 'Vale para a 1ª parcela; as próximas ficam a pagar.'
+          : 'Já sai do saldo atual.';
+    }
+    return PaidStatus.isOverdue(date: _date, paidAt: null)
+        ? 'Fica como vencida até você marcar.'
+        : 'Fica em "Falta pagar" até você marcar.';
   }
 
   int get _installmentsTotal =>
@@ -404,6 +431,15 @@ class _TransactionFormSheetState extends ConsumerState<TransactionFormSheet> {
                     onSelected: (date) => setState(() => _date = date),
                     onPickOther: _pickDate,
                   ),
+                  if (_type == TransactionType.expense)
+                    SwitchListTile(
+                      key: const Key('paidSwitch'),
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Já paguei'),
+                      subtitle: Text(_paidHint),
+                      value: _paid,
+                      onChanged: (value) => setState(() => _paidChoice = value),
+                    ),
                   if (!_isEditing) ...[
                     const _SectionLabel('Repetição'),
                     SegmentedButton<_Mode>(

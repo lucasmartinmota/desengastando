@@ -63,6 +63,11 @@ class Transactions extends Table {
 
   /// Número desta parcela (1 = primeira), quando parcelada.
   IntColumn get installmentNumber => integer().nullable()();
+
+  /// Quando a despesa foi paga; nula = ainda não paga. Despesa não paga
+  /// não abate do saldo atual e, passada a data, fica vencida. Receitas
+  /// não usam: contam pela data.
+  DateTimeColumn get paidAt => dateTime().nullable()();
 }
 
 /// Compra parcelada: agrupa as parcelas, que são [Transactions] normais,

@@ -8,7 +8,7 @@ void main() {
   testWidgets('abre no Resumo e navega entre as abas', (tester) async {
     final db = await pumpApp(tester);
 
-    expect(find.text('Saldo do mês'), findsOneWidget);
+    expect(find.text('Saldo atual'), findsOneWidget);
 
     await tester.tap(find.text('Lançamentos'));
     await tester.pumpAndSettle();

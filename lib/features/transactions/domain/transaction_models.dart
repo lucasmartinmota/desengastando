@@ -1,5 +1,6 @@
 import 'package:desengastando/core/date/year_month.dart';
 import 'package:desengastando/data/database/app_database.dart';
+import 'package:desengastando/features/transactions/domain/paid_status.dart';
 import 'package:desengastando/features/transactions/domain/transaction_type.dart';
 import 'package:flutter/foundation.dart';
 
@@ -29,6 +30,20 @@ class TransactionWithCategory {
   bool isScheduled({DateTime? today}) =>
       transaction.date.isAfter((today ?? DateTime.now()).dateOnly);
 
+  bool get isExpense => category.type == TransactionType.expense;
+
+  /// Despesa já paga. Receitas não são marcadas: contam pela data.
+  bool get isPaid => transaction.paidAt != null;
+
+  /// Despesa não paga com o vencimento antes de hoje.
+  bool isOverdue({DateTime? now}) =>
+      isExpense &&
+      PaidStatus.isOverdue(
+        date: transaction.date,
+        paidAt: transaction.paidAt,
+        now: now,
+      );
+
   /// Valor com sinal: negativo para despesa, positivo para receita.
   int get signedCents => category.type == TransactionType.expense
       ? -transaction.amountCents
@@ -36,29 +51,66 @@ class TransactionWithCategory {
 }
 
 /// Totais de um mês, em centavos.
+///
+/// Saldo atual − falta pagar = previsto: quando tudo estiver pago, os dois
+/// se encontram.
 @immutable
 class MonthSummary {
-  const MonthSummary({required this.incomeCents, required this.expenseCents});
+  const MonthSummary({
+    required this.incomeCents,
+    required this.expenseCents,
+    required this.receivedIncomeCents,
+    required this.paidExpenseCents,
+  });
 
-  static const empty = MonthSummary(incomeCents: 0, expenseCents: 0);
+  static const empty = MonthSummary(
+    incomeCents: 0,
+    expenseCents: 0,
+    receivedIncomeCents: 0,
+    paidExpenseCents: 0,
+  );
 
+  /// Todas as receitas do mês.
   final int incomeCents;
+
+  /// Todas as despesas do mês, pagas ou não.
   final int expenseCents;
 
-  int get balanceCents => incomeCents - expenseCents;
+  /// Receitas cuja data já chegou.
+  final int receivedIncomeCents;
+
+  /// Despesas marcadas como pagas.
+  final int paidExpenseCents;
+
+  /// Quanto sobra no fim do mês, com tudo recebido e pago.
+  int get forecastCents => incomeCents - expenseCents;
+
+  /// O que já entrou menos o que já foi pago.
+  int get currentBalanceCents => receivedIncomeCents - paidExpenseCents;
+
+  /// Despesas do mês ainda não pagas.
+  int get toPayCents => expenseCents - paidExpenseCents;
 
   @override
   bool operator ==(Object other) =>
       other is MonthSummary &&
       other.incomeCents == incomeCents &&
-      other.expenseCents == expenseCents;
+      other.expenseCents == expenseCents &&
+      other.receivedIncomeCents == receivedIncomeCents &&
+      other.paidExpenseCents == paidExpenseCents;
 
   @override
-  int get hashCode => Object.hash(incomeCents, expenseCents);
+  int get hashCode => Object.hash(
+    incomeCents,
+    expenseCents,
+    receivedIncomeCents,
+    paidExpenseCents,
+  );
 
   @override
   String toString() =>
-      'MonthSummary(income: $incomeCents, expense: $expenseCents)';
+      'MonthSummary(income: $incomeCents ($receivedIncomeCents recebidas), '
+      'expense: $expenseCents ($paidExpenseCents pagas))';
 }
 
 /// Total gasto em uma categoria num período.

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:desengastando/core/formatters/currency_formatter.dart';
 import 'package:desengastando/data/database/app_database.dart';
+import 'package:desengastando/features/transactions/domain/paid_status.dart';
 import 'package:desengastando/features/transactions/domain/transaction_type.dart';
 import 'package:drift/drift.dart';
 import 'package:intl/intl.dart';
@@ -49,8 +50,9 @@ class BackupService {
 
   /// 2: inclui `recurrences` (lançamentos fixos).
   /// 3: inclui `installmentPlans` (compras parceladas).
+  /// 4: inclui `transactions.paidAt` (despesa paga ou não).
   /// Backups de formatos anteriores continuam sendo aceitos.
-  static const format = 3;
+  static const format = 4;
 
   Future<String> exportJson({DateTime? now}) async {
     final categories = await _db.select(_db.categories).get();
@@ -73,7 +75,10 @@ class BackupService {
   }
 
   /// Lê e valida um backup, sem gravar nada.
-  BackupContents parse(String source) {
+  ///
+  /// Em backups anteriores ao formato 4, as despesas de hoje para trás
+  /// ficam pagas e as futuras não, como na migração do banco para a v4.
+  BackupContents parse(String source, {DateTime? now}) {
     final Object? decoded;
     try {
       decoded = jsonDecode(source);
@@ -97,14 +102,18 @@ class BackupService {
       List<Map<String, dynamic>> list(String key) => [
         for (final item in json[key] as List) item as Map<String, dynamic>,
       ];
+      final categories = [
+        for (final json in list('categories'))
+          TransactionCategory.fromJson(json),
+      ];
+      final transactions = [
+        for (final json in list('transactions')) Transaction.fromJson(json),
+      ];
       return BackupContents(
-        categories: [
-          for (final json in list('categories'))
-            TransactionCategory.fromJson(json),
-        ],
-        transactions: [
-          for (final json in list('transactions')) Transaction.fromJson(json),
-        ],
+        categories: categories,
+        transactions: version < 4
+            ? _markPastExpensesPaid(transactions, categories, now: now)
+            : transactions,
         budgets: [for (final json in list('budgets')) Budget.fromJson(json)],
         recurrences: version < 2
             ? const []
@@ -125,6 +134,24 @@ class BackupService {
         'O backup está incompleto ou corrompido.',
       );
     }
+  }
+
+  static List<Transaction> _markPastExpensesPaid(
+    List<Transaction> transactions,
+    List<TransactionCategory> categories, {
+    DateTime? now,
+  }) {
+    final expenseIds = {
+      for (final c in categories)
+        if (c.type == TransactionType.expense) c.id,
+    };
+    return [
+      for (final t in transactions)
+        expenseIds.contains(t.categoryId) &&
+                PaidStatus.paidByDefault(t.date, now: now)
+            ? t.copyWith(paidAt: Value(t.date))
+            : t,
+    ];
   }
 
   /// Substitui todos os dados pelos do backup, numa transação só: se algo
@@ -169,6 +196,7 @@ class BackupService {
           'Descrição',
           'Forma de pagamento',
           'Valor',
+          'Pago',
         ]),
       );
     for (final row in rows) {
@@ -186,6 +214,11 @@ class BackupService {
           t.paymentMethod?.label ?? '',
           // Sem separador de milhar: planilhas leem "-1234,56" como número.
           CurrencyFormatter.formatPlain(signed).replaceAll('.', ''),
+          // Receitas não são marcadas: ficam em branco.
+          if (c.type == TransactionType.expense)
+            t.paidAt == null ? 'Não' : 'Sim'
+          else
+            '',
         ]),
       );
     }

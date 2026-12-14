@@ -48,8 +48,11 @@ Future<void> _generate(WidgetTester tester) async {
   await tester.tap(find.text('Gerar PDF'));
   await tester.pump();
   await tester.runAsync(() async {
-    for (var i = 0; i < 100 && find.text('Gerando...').evaluate().isNotEmpty;
-        i++) {
+    for (
+      var i = 0;
+      i < 100 && find.text('Gerando...').evaluate().isNotEmpty;
+      i++
+    ) {
       await Future<void>.delayed(const Duration(milliseconds: 50));
       await tester.pump();
     }

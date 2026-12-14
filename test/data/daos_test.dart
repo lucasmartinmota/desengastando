@@ -35,6 +35,7 @@ void main() {
     int cents,
     DateTime date, {
     String? description,
+    DateTime? paidAt,
   }) => db.transactionsDao.addTransaction(
     TransactionsCompanion.insert(
       amountCents: cents,
@@ -42,6 +43,7 @@ void main() {
       categoryId: category.id,
       description: Value(description),
       paymentMethod: const Value(PaymentMethod.pix),
+      paidAt: Value(paidAt),
     ),
   );
 
@@ -71,21 +73,36 @@ void main() {
       ]);
     });
 
-    test('watchMonthSummary soma receitas e despesas', () async {
+    test('watchMonthSummary separa recebido, pago e previsto', () async {
+      // "Hoje" é 15/11: o salário do dia 5 chegou, o bônus do dia 20 não;
+      // a moradia foi paga, o mercado ainda não.
       await add(income['Salário']!, 500000, DateTime(2026, 11, 5));
-      await add(expense['Moradia']!, 150000, DateTime(2026, 11, 10));
+      await add(income['Salário']!, 100000, DateTime(2026, 11, 20));
+      await add(
+        expense['Moradia']!,
+        150000,
+        DateTime(2026, 11, 10),
+        paidAt: DateTime(2026, 11, 10),
+      );
       await add(expense['Mercado']!, 45050, DateTime(2026, 11, 12));
       await add(expense['Mercado']!, 99999, DateTime(2026, 10, 12));
 
       final summary = await db.transactionsDao
-          .watchMonthSummary(november)
+          .watchMonthSummary(november, now: DateTime(2026, 11, 15, 9))
           .first;
 
       expect(
         summary,
-        const MonthSummary(incomeCents: 500000, expenseCents: 195050),
+        const MonthSummary(
+          incomeCents: 600000,
+          expenseCents: 195050,
+          receivedIncomeCents: 500000,
+          paidExpenseCents: 150000,
+        ),
       );
-      expect(summary.balanceCents, 304950);
+      expect(summary.forecastCents, 404950);
+      expect(summary.currentBalanceCents, 350000);
+      expect(summary.toPayCents, 45050);
     });
 
     test('watchMonthSummary de mês vazio é zero', () async {
@@ -246,5 +263,61 @@ void main() {
 
       expect(await db.budgetsDao.watchBudgets().first, isEmpty);
     });
+  });
+
+  test('watchOverdue traz só despesas não pagas antes de hoje', () async {
+    final income = {
+      for (final c
+          in await db.categoriesDao
+              .watchCategories(type: TransactionType.income)
+              .first)
+        c.name: c,
+    };
+    final expense = {
+      for (final c
+          in await db.categoriesDao
+              .watchCategories(type: TransactionType.expense)
+              .first)
+        c.name: c,
+    };
+    Future<void> add(
+      TransactionCategory category,
+      DateTime date, {
+      DateTime? paidAt,
+      String? description,
+    }) => db.transactionsDao.addTransaction(
+      TransactionsCompanion.insert(
+        amountCents: 1000,
+        date: date,
+        categoryId: category.id,
+        description: Value(description),
+        paidAt: Value(paidAt),
+      ),
+    );
+
+    await add(expense['Moradia']!, DateTime(2026, 10, 10), description: 'out');
+    await add(expense['Moradia']!, DateTime(2026, 12, 10), description: 'dez');
+    await add(
+      expense['Mercado']!,
+      DateTime(2026, 12, 11),
+      paidAt: DateTime(2026, 12, 11),
+      description: 'paga',
+    );
+    await add(expense['Mercado']!, DateTime(2026, 12, 14), description: 'hoje');
+    await add(
+      expense['Mercado']!,
+      DateTime(2026, 12, 20),
+      description: 'futura',
+    );
+    await add(
+      income['Salário']!,
+      DateTime(2026, 12, 5),
+      description: 'receita',
+    );
+
+    final overdue = await db.transactionsDao
+        .watchOverdue(now: DateTime(2026, 12, 14, 8))
+        .first;
+    expect(overdue.map((t) => t.transaction.description), ['out', 'dez']);
   });
 }

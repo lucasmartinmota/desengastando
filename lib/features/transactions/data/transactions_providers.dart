@@ -22,6 +22,11 @@ Stream<MonthSummary> monthSummary(Ref ref) => ref
     .watch(transactionsDaoProvider)
     .watchMonthSummary(ref.watch(selectedMonthProvider));
 
+/// Contas vencidas e não pagas, de qualquer mês.
+@riverpod
+Stream<List<TransactionWithCategory>> overdueTransactions(Ref ref) =>
+    ref.watch(transactionsDaoProvider).watchOverdue();
+
 /// Gastos do mês selecionado por categoria, do maior para o menor.
 @riverpod
 Stream<List<CategoryTotal>> expensesByCategory(Ref ref) => ref

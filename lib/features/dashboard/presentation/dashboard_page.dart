@@ -14,7 +14,9 @@ import 'package:desengastando/features/dashboard/presentation/monthly_expenses_c
 import 'package:desengastando/features/reports/presentation/export_report_sheet.dart';
 import 'package:desengastando/features/transactions/data/transactions_providers.dart';
 import 'package:desengastando/features/transactions/domain/transaction_models.dart';
+import 'package:desengastando/features/transactions/presentation/toggle_paid_with_undo.dart';
 import 'package:desengastando/features/transactions/presentation/transaction_form_sheet.dart';
+import 'package:desengastando/features/transactions/presentation/transaction_tile.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -27,6 +29,7 @@ class DashboardPage extends ConsumerWidget {
     final summary = ref.watch(monthSummaryProvider).value ?? MonthSummary.empty;
     final byCategory = ref.watch(expensesByCategoryProvider).value ?? const [];
     final monthly = ref.watch(monthlyExpensesProvider).value ?? const [];
+    final overdue = ref.watch(overdueTransactionsProvider).value ?? const [];
     // Os estourados primeiro, depois os mais perto do limite.
     final alerts = [
       for (final b
@@ -79,6 +82,35 @@ class DashboardPage extends ConsumerWidget {
                 ? DateLabels.monthName(monthly[monthly.length - 2].month)
                 : null,
           ),
+          if (overdue.isNotEmpty)
+            _Section(
+              key: const Key('overdueSection'),
+              title: overdue.length == 1
+                  ? '1 conta vencida'
+                  : '${overdue.length} contas vencidas',
+              titleColor: context.finance.expense,
+              // O card já tem margem: sem o recuo do ListTile, os itens
+              // alinham com os das outras seções.
+              child: ListTileTheme.merge(
+                contentPadding: EdgeInsets.zero,
+                child: Column(
+                  children: [
+                    for (final item in overdue)
+                      TransactionTile(
+                        item: item,
+                        onTap: () =>
+                            TransactionFormSheet.show(context, initial: item),
+                        onTogglePaid: (paid) => togglePaidWithUndo(
+                          messenger: ScaffoldMessenger.of(context),
+                          dao: ref.read(transactionsDaoProvider),
+                          transaction: item.transaction,
+                          paid: paid,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
           if (alerts.isNotEmpty)
             _Section(
               title: 'Orçamentos em alerta',
@@ -117,10 +149,16 @@ class DashboardPage extends ConsumerWidget {
 }
 
 class _Section extends StatelessWidget {
-  const _Section({required this.title, required this.child});
+  const _Section({
+    required this.title,
+    required this.child,
+    this.titleColor,
+    super.key,
+  });
 
   final String title;
   final Widget child;
+  final Color? titleColor;
 
   @override
   Widget build(BuildContext context) {
@@ -134,9 +172,13 @@ class _Section extends StatelessWidget {
             children: [
               Text(
                 title,
-                style: Theme.of(
-                  context,
-                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                style:
+                    Theme.of(
+                      context,
+                    ).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: titleColor,
+                    ),
               ),
               const SizedBox(height: 8),
               child,
@@ -172,14 +214,28 @@ class _BalanceCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Saldo do mês', style: muted),
+            Text('Saldo atual', style: muted),
             const SizedBox(height: 4),
             Text(
-              CurrencyFormatter.format(summary.balanceCents),
+              CurrencyFormatter.format(summary.currentBalanceCents),
+              key: const Key('currentBalance'),
               style: AppTheme.money(
                 theme.textTheme.headlineMedium,
               ).copyWith(fontWeight: FontWeight.w800),
             ),
+            if (summary.expenseCents > 0) ...[
+              const SizedBox(height: 2),
+              Text(
+                summary.toPayCents > 0
+                    ? 'Falta pagar '
+                          '${CurrencyFormatter.format(summary.toPayCents)}'
+                    : 'Tudo pago neste mês',
+                key: const Key('toPay'),
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
             const SizedBox(height: 16),
             Row(
               children: [
@@ -190,11 +246,23 @@ class _BalanceCard extends StatelessWidget {
                     color: context.finance.income,
                   ),
                 ),
+                const SizedBox(width: 8),
                 Expanded(
                   child: _Stat(
                     label: 'Despesas',
                     cents: summary.expenseCents,
                     color: context.finance.expense,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _Stat(
+                    key: const Key('forecast'),
+                    label: 'Previsto',
+                    cents: summary.forecastCents,
+                    color: summary.forecastCents < 0
+                        ? context.finance.expense
+                        : theme.colorScheme.onSurface,
                   ),
                 ),
               ],
@@ -254,7 +322,12 @@ class _ComparisonLine extends StatelessWidget {
 }
 
 class _Stat extends StatelessWidget {
-  const _Stat({required this.label, required this.cents, required this.color});
+  const _Stat({
+    required this.label,
+    required this.cents,
+    required this.color,
+    super.key,
+  });
 
   final String label;
   final int cents;
@@ -272,11 +345,17 @@ class _Stat extends StatelessWidget {
             color: theme.colorScheme.onSurfaceVariant,
           ),
         ),
-        Text(
-          CurrencyFormatter.format(cents),
-          style: AppTheme.money(
-            theme.textTheme.titleMedium,
-          ).copyWith(color: color, fontWeight: FontWeight.w700),
+        // Três valores lado a lado: encolhe em vez de cortar os milhares.
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            CurrencyFormatter.format(cents),
+            maxLines: 1,
+            style: AppTheme.money(
+              theme.textTheme.titleMedium,
+            ).copyWith(color: color, fontWeight: FontWeight.w700),
+          ),
         ),
       ],
     );

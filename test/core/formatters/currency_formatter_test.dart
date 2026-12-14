@@ -19,7 +19,7 @@ void main() {
     });
 
     test('formata valores negativos', () {
-      expect(CurrencyFormatter.format(-1050), '-R\$${nbsp}10,50');
+      expect(CurrencyFormatter.format(-1050), '−R\$${nbsp}10,50');
     });
   });
 }

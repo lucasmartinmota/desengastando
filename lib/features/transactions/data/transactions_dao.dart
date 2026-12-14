@@ -2,6 +2,7 @@ import 'package:desengastando/core/date/year_month.dart';
 import 'package:desengastando/data/database/app_database.dart';
 import 'package:desengastando/data/database/tables.dart';
 import 'package:desengastando/features/transactions/domain/installments.dart';
+import 'package:desengastando/features/transactions/domain/paid_status.dart';
 import 'package:desengastando/features/transactions/domain/transaction_models.dart';
 import 'package:desengastando/features/transactions/domain/transaction_type.dart';
 import 'package:drift/drift.dart';
@@ -54,6 +55,19 @@ class TransactionsDao extends DatabaseAccessor<AppDatabase>
         order: OrderingMode.desc,
       ).watch().map(_readWithCategory);
 
+  /// Despesas não pagas com vencimento antes de hoje, de qualquer mês, da
+  /// mais antiga para a mais recente. "Hoje" é fixado ao assinar: quem
+  /// observa assina de novo quando o app volta para a frente.
+  Stream<List<TransactionWithCategory>> watchOverdue({DateTime? now}) =>
+      _withCategory(
+        categories.type.equalsValue(TransactionType.expense) &
+            transactions.paidAt.isNull() &
+            transactions.date.isSmallerThanValue(
+              (now ?? DateTime.now()).dateOnly,
+            ),
+        order: OrderingMode.asc,
+      ).watch().map(_readWithCategory);
+
   /// Lançamentos com data em [[start], [end]) (fim exclusivo), do mais
   /// antigo para o mais recente, na ordem de um extrato.
   Future<List<TransactionWithCategory>> getInPeriod(
@@ -65,9 +79,10 @@ class TransactionsDao extends DatabaseAccessor<AppDatabase>
     order: OrderingMode.asc,
   ).get().then(_readWithCategory);
 
-  /// Total de receitas e despesas do mês.
-  Stream<MonthSummary> watchMonthSummary(YearMonth month) {
-    final total = transactions.amountCents.sum();
+  /// Totais do mês: receitas (todas e as já chegadas) e despesas (todas e
+  /// as pagas). "Chegada" é avaliada em [now] (padrão: agora, a cada
+  /// emissão).
+  Stream<MonthSummary> watchMonthSummary(YearMonth month, {DateTime? now}) {
     final query =
         selectOnly(transactions).join([
             innerJoin(
@@ -76,25 +91,41 @@ class TransactionsDao extends DatabaseAccessor<AppDatabase>
               useColumns: false,
             ),
           ])
-          ..addColumns([categories.type, total])
-          ..where(_inMonth(month))
-          ..groupBy([categories.type]);
+          ..addColumns([
+            categories.type,
+            transactions.date,
+            transactions.amountCents,
+            transactions.paidAt,
+          ])
+          ..where(_inMonth(month));
 
     return query.watch().map((rows) {
+      final endOfToday = PaidStatus.endOfToday(now: now);
       var income = 0;
+      var received = 0;
       var expense = 0;
+      var paid = 0;
       for (final row in rows) {
-        final value = row.read(total) ?? 0;
+        final cents = row.read(transactions.amountCents)!;
         switch (row.readWithConverter(categories.type)) {
           case TransactionType.income:
-            income = value;
+            income += cents;
+            if (row.read(transactions.date)!.isBefore(endOfToday)) {
+              received += cents;
+            }
           case TransactionType.expense:
-            expense = value;
+            expense += cents;
+            if (row.read(transactions.paidAt) != null) paid += cents;
           case null:
             break;
         }
       }
-      return MonthSummary(incomeCents: income, expenseCents: expense);
+      return MonthSummary(
+        incomeCents: income,
+        expenseCents: expense,
+        receivedIncomeCents: received,
+        paidExpenseCents: paid,
+      );
     });
   }
 
@@ -204,6 +235,9 @@ class TransactionsDao extends DatabaseAccessor<AppDatabase>
             date: Value(dates[i]),
             installmentPlanId: Value(planId),
             installmentNumber: Value(i + 1),
+            // Só a 1ª pode nascer paga; as seguintes vencem nos próximos
+            // meses.
+            paidAt: i == 0 ? first.paidAt : const Value(null),
           ),
       ]);
     });
@@ -238,6 +272,12 @@ class TransactionsDao extends DatabaseAccessor<AppDatabase>
         }
         return removed;
       });
+
+  /// Marca a despesa como paga em [paidAt], ou como não paga (`null`).
+  Future<int> setPaid(int id, DateTime? paidAt) =>
+      (update(transactions)..where((t) => t.id.equals(id))).write(
+        TransactionsCompanion(paidAt: Value(paidAt)),
+      );
 
   Future<int> deleteTransaction(int id) =>
       (delete(transactions)..where((t) => t.id.equals(id))).go();

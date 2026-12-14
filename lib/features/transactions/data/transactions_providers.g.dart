@@ -141,6 +141,53 @@ final class MonthSummaryProvider
 
 String _$monthSummaryHash() => r'c79a2a490a94a086062ffd4d5433e478b33a200d';
 
+/// Contas vencidas e não pagas, de qualquer mês.
+
+@ProviderFor(overdueTransactions)
+final overdueTransactionsProvider = OverdueTransactionsProvider._();
+
+/// Contas vencidas e não pagas, de qualquer mês.
+
+final class OverdueTransactionsProvider
+    extends
+        $FunctionalProvider<
+          AsyncValue<List<TransactionWithCategory>>,
+          List<TransactionWithCategory>,
+          Stream<List<TransactionWithCategory>>
+        >
+    with
+        $FutureModifier<List<TransactionWithCategory>>,
+        $StreamProvider<List<TransactionWithCategory>> {
+  /// Contas vencidas e não pagas, de qualquer mês.
+  OverdueTransactionsProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'overdueTransactionsProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$overdueTransactionsHash();
+
+  @$internal
+  @override
+  $StreamProviderElement<List<TransactionWithCategory>> $createElement(
+    $ProviderPointer pointer,
+  ) => $StreamProviderElement(pointer);
+
+  @override
+  Stream<List<TransactionWithCategory>> create(Ref ref) {
+    return overdueTransactions(ref);
+  }
+}
+
+String _$overdueTransactionsHash() =>
+    r'1f74682cf9663df410ddd94ed9b73792687cc72b';
+
 /// Gastos do mês selecionado por categoria, do maior para o menor.
 
 @ProviderFor(expensesByCategory)
